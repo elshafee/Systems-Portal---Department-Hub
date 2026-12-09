@@ -653,6 +653,94 @@ def clean_vice_dean_tables(doc, table_values_align: str = 'right'):
                 break
 
 
+def extract_html_tables(html_text: str, start_index: int = 1):
+    """
+    Pull every top-level <table> out of rich-editor HTML (e.g. pasted from Word,
+    Excel or a web page) and replace it with a {{TABLE_N}} placeholder paragraph,
+    so it is rendered as a real Word table by the existing TABLE_N mechanism.
+
+    Returns (new_html, tables) where tables is a list of row lists of cell text.
+    Rows are padded so every row has the same number of cells.
+    """
+    from html.parser import HTMLParser
+
+    if not html_text or '<table' not in html_text.lower():
+        return html_text, []
+
+    class _TableParser(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.rows, self.row, self.cell = [], None, None
+            self.depth = 0  # nested-table depth inside the outer table
+            self.colspan = 1
+            self.skip = 0   # inside <style>/<script>
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ('style', 'script'):
+                self.skip += 1
+            elif tag == 'table':
+                self.depth += 1
+            elif self.depth == 1 and tag == 'tr':
+                self.row = []
+            elif self.depth == 1 and tag in ('td', 'th'):
+                if self.row is None:
+                    self.row = []
+                self.cell = []
+                try:
+                    self.colspan = max(1, min(50, int(dict(attrs).get('colspan') or 1)))
+                except ValueError:
+                    self.colspan = 1
+            elif tag in ('br', 'p', 'div', 'li') and self.cell is not None and self.cell:
+                self.cell.append(' ')
+
+        def handle_endtag(self, tag):
+            if tag in ('style', 'script'):
+                self.skip = max(0, self.skip - 1)
+            elif tag == 'table':
+                self.depth -= 1
+            elif self.depth == 1 and tag in ('td', 'th') and self.cell is not None:
+                text = re.sub(r'\s+', ' ', ''.join(self.cell).replace('\xa0', ' ')).strip()
+                self.row.append(text)
+                self.row.extend([''] * (self.colspan - 1))
+                self.cell = None
+            elif self.depth == 1 and tag == 'tr' and self.row is not None:
+                if self.row:
+                    self.rows.append(self.row)
+                self.row = None
+
+        def handle_data(self, data):
+            if self.cell is not None and not self.skip:
+                self.cell.append(data)
+
+    # Find top-level <table>...</table> spans (handles nested tables).
+    spans, depth, start = [], 0, None
+    for m in re.finditer(r'<table\b[^>]*>|</table\s*>', html_text, flags=re.IGNORECASE):
+        if m.group(0)[1] != '/':
+            if depth == 0:
+                start = m.start()
+            depth += 1
+        elif depth > 0:
+            depth -= 1
+            if depth == 0:
+                spans.append((start, m.end()))
+
+    tables, out, last = [], [], 0
+    for s, e in spans:
+        parser = _TableParser()
+        parser.feed(html_text[s:e])
+        parser.close()
+        rows = [r for r in parser.rows if any(c for c in r)]
+        out.append(html_text[last:s])
+        if rows:
+            width = max(len(r) for r in rows)
+            rows = [r + [''] * (width - len(r)) for r in rows]
+            tables.append(rows)
+            out.append(f'<p dir="rtl" style="text-align: center;">{{{{TABLE_{start_index + len(tables) - 1}}}}}</p>')
+        last = e
+    out.append(html_text[last:])
+    return ''.join(out), tables
+
+
 def replace_placeholders(input_path: str, output_path: str, replacements: dict, remove_manager_sig: bool = False, tables_data: list = None, image_paths: list = None, table_data: list = None, image_sizes: list = None, remove_header_table: bool = False, table_values_align: str = 'right', **kwargs):
     """
     Opens a .docx file, replaces multiple occurrences of keys in `replacements` dict
@@ -663,6 +751,27 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
     """
     if tables_data is None and table_data is not None:
         tables_data = table_data
+
+    # Tables pasted straight into the rich body editor arrive as raw HTML <table>s,
+    # which the body HTML parser cannot render. Convert them to {{TABLE_N}} entries
+    # appended after any tables built with the table builder.
+    body_html = replacements.get('{{BODY_TEXT}}')
+    if body_html and '<' in body_html:
+        # Content pasted from Word/Excel carries <style> blocks and comments that
+        # would otherwise leak into the letter as visible text.
+        cleaned = re.sub(r'<(style|script|xml)\b[^>]*>.*?</\1\s*>', '', body_html, flags=re.IGNORECASE | re.DOTALL)
+        cleaned = re.sub(r'<!--.*?-->', '', cleaned, flags=re.DOTALL)
+        cleaned = re.sub(r'<o:p>\s*</o:p>', '', cleaned, flags=re.IGNORECASE)
+        if cleaned != body_html:
+            replacements = dict(replacements)
+            replacements['{{BODY_TEXT}}'] = body_html = cleaned
+    if body_html and '<table' in body_html.lower():
+        tables_data = list(tables_data or [])
+        new_body, pasted_tables = extract_html_tables(body_html, start_index=len(tables_data) + 1)
+        if pasted_tables:
+            replacements = dict(replacements)
+            replacements['{{BODY_TEXT}}'] = new_body
+            tables_data.extend(pasted_tables)
 
     doc = Document(input_path)
 

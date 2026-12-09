@@ -7,15 +7,22 @@ from datetime import datetime, timedelta
 from flask import Flask, render_template, request, redirect, url_for, flash, session
 import pyotp
 import qrcode
+from urllib.parse import quote
 from models import db, User
+from security import require_secret, is_safe_redirect, LoginThrottle, init_csrf
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "gateway_super_secret_key")
+app.secret_key = require_secret("GATEWAY_SECRET_KEY")
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('SESSION_COOKIE_SECURE', '0') == '1'
+init_csrf(app)
+totp_throttle = LoginThrottle()
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///gateway.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # Shared secret for SSO JWT generation (must match in the child apps)
-SSO_SECRET = os.environ.get("SSO_SECRET", "shared_sso_secret_key_12345_32bytes_long")
+SSO_SECRET = require_secret("SSO_SECRET")
 
 # URLs of the 3 systems
 SYSTEMS = {
@@ -129,14 +136,23 @@ def setup():
     if request.method == 'POST':
         code = request.form.get('code', '').strip()
         totp = pyotp.TOTP(user.totp_secret)
+        locked = totp_throttle.seconds_locked(email)
+        if locked:
+            flash(f"Too many failed attempts. Try again in {locked // 60 + 1} minutes.", "danger")
+            return redirect(request.path)
         if totp.verify(code):
+            totp_throttle.record_success(email)
             user.is_setup = True
             db.session.commit()
 
-            session.pop('pending_email', None)
+            next_url = session.get('next_url')
+            session.clear()
+            if next_url:
+                session['next_url'] = next_url
             session['user'] = {'name': user.name, 'email': user.email}
             return redirect(url_for('index'))
         else:
+            totp_throttle.record_failure(email)
             flash("Invalid code. Please try again.", "danger")
 
     totp_uri = pyotp.totp.TOTP(user.totp_secret).provisioning_uri(name=email, issuer_name="Gateway SSO")
@@ -169,11 +185,20 @@ def verify():
     if request.method == 'POST':
         code = request.form.get('code', '').strip()
         totp = pyotp.TOTP(user.totp_secret)
+        locked = totp_throttle.seconds_locked(email)
+        if locked:
+            flash(f"Too many failed attempts. Try again in {locked // 60 + 1} minutes.", "danger")
+            return redirect(request.path)
         if totp.verify(code):
-            session.pop('pending_email', None)
+            totp_throttle.record_success(email)
+            next_url = session.get('next_url')
+            session.clear()
+            if next_url:
+                session['next_url'] = next_url
             session['user'] = {'name': user.name, 'email': user.email}
             return redirect(url_for('index'))
         else:
+            totp_throttle.record_failure(email)
             flash("Invalid authenticator code. Please try again.", "danger")
 
     return render_template('verify.html', email=email)
@@ -238,10 +263,11 @@ def goto_system(sys_id):
     
     # Destination
     next_url = request.args.get('next')
-    dest = next_url if next_url else sys_info['url']
-    
-    sso_url = f"{sys_info['url']}/sso_login?token={token}&next={dest}"
+    dest = next_url if is_safe_redirect(next_url, allowed_prefixes=(sys_info['url'],)) \
+        and next_url.startswith(sys_info['url']) else sys_info['url']
+
+    sso_url = f"{sys_info['url']}/sso_login?token={quote(token)}&next={quote(dest, safe='')}"
     return redirect(sso_url)
 
 if __name__ == "__main__":
-    app.run(port=5000, debug=True)
+    app.run(port=5000, debug=os.environ.get("FLASK_DEBUG") == "1")

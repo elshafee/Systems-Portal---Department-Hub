@@ -21,11 +21,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from models import db, Document, User, Contact, KeepAlive
 from services.numbering import get_next_serial, build_full_code
 from services.word_editor import replace_placeholder
+from security import require_secret, is_safe_redirect, LoginThrottle, init_csrf
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Load environment variables
-load_dotenv(os.path.join(BASE_DIR, ".env"), override=True)
+# Real environment variables (e.g. from start_all.sh) win over .env defaults
+load_dotenv(os.path.join(BASE_DIR, ".env"), override=False)
 load_dotenv()
 
 # ─── App Configuration ────────────────────────────────────────────────────────
@@ -67,7 +69,12 @@ def cleanup_old_previews():
 
 app = Flask(__name__)
 app.config['SESSION_COOKIE_NAME'] = 'essic_session'
-app.secret_key = "essic-doc-numbering-secret-2026"
+app.secret_key = require_secret("SECRET_KEY")
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('SESSION_COOKIE_SECURE', '0') == '1'
+init_csrf(app, exempt_endpoints={'api_keep_alive'})
+totp_throttle = LoginThrottle()
 supabase_url = os.environ.get("SUPABASE_DB_URL")
 if not supabase_url:
     raise RuntimeError("SUPABASE_DB_URL environment variable is required and not set.")
@@ -101,7 +108,7 @@ ALLOWED_EMAILS = {e.strip().lower() for e in _allowed_raw.split(",") if e.strip(
 
 
 GATEWAY_URL = os.environ.get("GATEWAY_URL", "http://127.0.0.1:5000")
-SSO_SECRET = os.environ.get("SSO_SECRET", "shared_sso_secret_key_12345_32bytes_long")
+SSO_SECRET = require_secret("SSO_SECRET")
 SYSTEM_TEMPLATE_FILENAME = os.environ.get("SYSTEM_TEMPLATE_FILENAME", "template_essic.docx")
 SYSTEM_TEMPLATE_STEM = SYSTEM_TEMPLATE_FILENAME.rsplit(".", 1)[0]
 
@@ -225,6 +232,7 @@ def inject_globals():
 
 
 @app.route('/switch_office/<office_code>')
+@login_required
 def switch_office(office_code):
     office_code = office_code.upper()
     if office_code == 'HUEED':
@@ -237,10 +245,10 @@ def switch_office(office_code):
     set_current_office(office_code)
     flash(f"Switched active department to {office_code}", "info")
     next_url = request.args.get('next')
-    if next_url:
+    if is_safe_redirect(next_url):
         return redirect(next_url)
     ref = request.referrer
-    if ref and '/switch_office/' not in ref and '/portal' not in ref:
+    if ref and is_safe_redirect(ref) and '/switch_office/' not in ref and '/portal' not in ref:
         return redirect(ref)
     return redirect(url_for('index'))
 
@@ -326,6 +334,11 @@ def api_keep_alive():
     Performs a write operation into the database to generate active SQL traffic
     and prevent Supabase from pausing the project due to inactivity.
     """
+    import hmac
+    cron_secret = os.environ.get("CRON_SECRET", "")
+    auth = request.headers.get("Authorization", "")
+    if not cron_secret or not hmac.compare_digest(auth, f"Bearer {cron_secret}"):
+        abort(403)
     results = {}
     try:
         ping = KeepAlive.query.filter_by(id=1).first()
@@ -340,7 +353,8 @@ def api_keep_alive():
         results["primary_db"] = {"status": "success", "pinged_at": now.isoformat()}
     except Exception as e:
         db.session.rollback()
-        results["primary_db"] = {"status": "error", "error": str(e)}
+        print(f"[keep-alive] primary db error: {e}")
+        results["primary_db"] = {"status": "error"}
 
     from sqlalchemy import create_engine, text
     extra_env_keys = ["SUPABASE_DB_URL_ESSIC", "SUPABASE_DB_URL_VICE_DEAN", "SUPABASE_DB_URL_AIE"]
@@ -359,7 +373,8 @@ def api_keep_alive():
                     conn.commit()
                 results[key] = "success"
             except Exception as ex:
-                results[key] = f"error: {ex}"
+                print(f"[keep-alive] {key} error: {ex}")
+                results[key] = "error"
 
     return jsonify({"status": "completed", "results": results}), 200
 
@@ -372,12 +387,14 @@ def sso_login():
         return redirect(f"{GATEWAY_URL}/login")
     try:
         data = jwt.decode(token, SSO_SECRET, algorithms=["HS256"])
-        session['user'] = {'name': data.get('name', ''), 'email': data['email']}
-        if next_url:
-            return redirect(next_url)
-        return redirect(url_for('index'))
     except Exception as e:
-        return f"SSO Error: {e}", 400
+        print(f"[SSO] token rejected: {e}")
+        return "SSO login failed or link expired. Please sign in again.", 400
+    session.clear()
+    session['user'] = {'name': data.get('name', ''), 'email': data['email']}
+    if is_safe_redirect(next_url):
+        return redirect(next_url)
+    return redirect(url_for('index'))
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -435,14 +452,20 @@ def setup():
     if request.method == 'POST':
         code = request.form.get('code', '').strip()
         totp = pyotp.TOTP(user.totp_secret)
+        locked = totp_throttle.seconds_locked(email)
+        if locked:
+            flash(f"Too many failed attempts. Try again in {locked // 60 + 1} minutes.", "danger")
+            return redirect(request.path)
         if totp.verify(code):
+            totp_throttle.record_success(email)
             user.is_setup = True
             db.session.commit()
 
-            session.pop('pending_email', None)
+            session.clear()
             session['user'] = {'name': user.name, 'email': user.email}
             return redirect(url_for('index'))
         else:
+            totp_throttle.record_failure(email)
             flash("Invalid code. Please try again.", "danger")
 
     # Generate QR code URL
@@ -477,11 +500,17 @@ def verify():
     if request.method == 'POST':
         code = request.form.get('code', '').strip()
         totp = pyotp.TOTP(user.totp_secret)
+        locked = totp_throttle.seconds_locked(email)
+        if locked:
+            flash(f"Too many failed attempts. Try again in {locked // 60 + 1} minutes.", "danger")
+            return redirect(request.path)
         if totp.verify(code):
-            session.pop('pending_email', None)
+            totp_throttle.record_success(email)
+            session.clear()
             session['user'] = {'name': user.name, 'email': user.email}
             return redirect(url_for('index'))
         else:
+            totp_throttle.record_failure(email)
             flash("Invalid authenticator code. Please try again.", "danger")
 
     return render_template('verify.html', email=email)
