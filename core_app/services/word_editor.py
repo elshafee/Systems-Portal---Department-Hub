@@ -540,6 +540,50 @@ def polish_vice_dean_letter(doc):
                 _set_run_font(run, size_pt=body_pt)
 
 
+def _set_paragraph_border(paragraph, side, color=VICE_DEAN_GOLD, size_eighths=12, space_pt=6):
+    """Add a single line on one side ('top'/'bottom') of a paragraph, schema-ordered in w:pPr."""
+    pPr = paragraph._p.get_or_add_pPr()
+    pBdr = pPr.find(qn('w:pBdr'))
+    if pBdr is None:
+        pBdr = OxmlElement('w:pBdr')
+        pPr.insert_element_before(pBdr, 'w:shd', 'w:tabs', 'w:suppressAutoHyphens', 'w:kinsoku',
+                                  'w:wordWrap', 'w:overflowPunct', 'w:topLinePunct', 'w:autoSpaceDE',
+                                  'w:autoSpaceDN', 'w:bidi', 'w:adjustRightInd', 'w:snapToGrid',
+                                  'w:spacing', 'w:ind', 'w:contextualSpacing', 'w:mirrorIndents',
+                                  'w:suppressOverlap', 'w:jc', 'w:textDirection', 'w:textAlignment',
+                                  'w:textboxTightWrap', 'w:outlineLvl', 'w:divId', 'w:cnfStyle',
+                                  'w:rPr', 'w:sectPr', 'w:pPrChange')
+    for old in pBdr.findall(qn(f'w:{side}')):
+        pBdr.remove(old)
+    el = OxmlElement(f'w:{side}')
+    el.set(qn('w:val'), 'single')
+    el.set(qn('w:sz'), str(size_eighths))
+    el.set(qn('w:space'), str(space_pt))
+    el.set(qn('w:color'), color)
+    # order inside w:pBdr: top, left, bottom, right, between, bar
+    if side == 'top':
+        pBdr.insert(0, el)
+    else:
+        pBdr.append(el)
+
+
+def polish_aie_letter(doc):
+    """AIE letter: gold lines above and below the sender / recipient / subject block, like the Vice Dean letter."""
+    def norm(t):
+        return re.sub(r'[\u0640\s\u200e\u200f\u202a-\u202e]', '', t)
+
+    paras = doc.paragraphs
+    first = next((p for p in paras if norm(p.text).startswith('الراسل')), None)
+    last = next((p for p in paras if norm(p.text).startswith('الموضوع')), None)
+    if first is not None and last is not None:
+        _set_paragraph_border(first, 'top')
+        _set_paragraph_border(last, 'bottom')
+    for p in paras:
+        if 'عناية' in p.text:
+            p.paragraph_format.space_before = Pt(12)   # room below the bottom line
+            break
+
+
 SIGNATURE_FONT_PT = 12          # standard size for the signature block of an official letter
 SIGNATURE_COL_DXA = 6500        # ~11.5 cm: room for the title and the name on one line each
 
@@ -1936,6 +1980,8 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
         clean_vice_dean_tables(doc, table_values_align=table_values_align)
     if is_vice_dean_layout:
         polish_vice_dean_letter(doc)
+    elif "aie" in (input_path or "").lower():
+        polish_aie_letter(doc)
 
     doc.save(output_path)
 
