@@ -14,9 +14,10 @@ from flask import Flask, render_template, request, redirect, url_for, flash, sen
 from sqlalchemy import true
 from werkzeug.utils import secure_filename
 
-# Allow imports from project root and current dir
-sys.path.insert(0, os.path.dirname(__file__))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Always import this app's own modules (services/, models.py, ...) first.
+# The project root is only a fallback, so a stray copy there can never shadow them.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from models import db, Document, User, Contact, KeepAlive
 from services.numbering import get_next_serial, build_full_code
@@ -95,6 +96,16 @@ ALLOWED_RESPONSE_EXT = {"pdf", "docx", "doc", "jpg", "jpeg", "png"}
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(GENERATED_FOLDER, exist_ok=True)
 os.makedirs(RESPONSES_FOLDER, exist_ok=True)
+
+def parse_table_styles(form):
+    """Per-table design settings sent by the table builder (JSON list, same order as tables_data)."""
+    import json
+    try:
+        styles = json.loads(form.get("table_styles") or "[]")
+        return styles if isinstance(styles, list) else []
+    except (ValueError, TypeError):
+        return []
+
 
 def allowed_response_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_RESPONSE_EXT
@@ -790,7 +801,7 @@ def index():
                         "{{HUEED}}": "",
                         "{{CSED}}": "",
                         "{{AIE}}": "",
-                    }, remove_manager_sig=remove_manager, tables_data=tables_data, image_paths=image_paths, image_sizes=image_sizes,
+                    }, remove_manager_sig=remove_manager, tables_data=tables_data, table_styles=parse_table_styles(request.form), image_paths=image_paths, image_sizes=image_sizes,
                     remove_header_table=remove_header_table, table_values_align=table_values_align)
 
                     # Cleanup temp image files
@@ -1336,8 +1347,13 @@ def preview_document():
     office_code = curr_office['code']
     template_filename = curr_office['template']
     
+    # render_mode=inline: build the real .docx and return it to the browser for the
+    # live on-page preview (no OneDrive upload, no session changes).
+    inline_mode = request.form.get("render_mode") == "inline"
+
     # Run cleanup of any stale preview files from prior days
-    cleanup_old_previews()
+    if not inline_mode:
+        cleanup_old_previews()
 
     now = datetime.now()
     serial = get_next_serial(now.month, now.year, office_code=office_code)
@@ -1346,7 +1362,11 @@ def preview_document():
     user_email = session.get('user', {}).get('email', 'user')
     username = secure_filename(user_email.split('@')[0]) or 'user'
     gen_name = f"Preview_{username}.docx"
-    temp_docx_path = os.path.join(PREVIEWS_FOLDER, gen_name)
+    if inline_mode:
+        import uuid as _uuid
+        temp_docx_path = os.path.join(PREVIEWS_FOLDER, f"Live_{username}_{_uuid.uuid4().hex[:8]}.docx")
+    else:
+        temp_docx_path = os.path.join(PREVIEWS_FOLDER, gen_name)
     
     try:
         if action_type == "upload":
@@ -1465,7 +1485,7 @@ def preview_document():
                 "{{HUEED}}": "",
                 "{{CSED}}": "",
                 "{{AIE}}": "",
-            }, remove_manager_sig=(is_internal and not manager_is_sender), tables_data=tables_data, image_paths=image_paths, image_sizes=image_sizes,
+            }, remove_manager_sig=(is_internal and not manager_is_sender), tables_data=tables_data, table_styles=parse_table_styles(request.form), image_paths=image_paths, image_sizes=image_sizes,
             remove_header_table=remove_header_table, table_values_align=table_values_align)
 
             # Cleanup temp image files used for preview
@@ -1477,6 +1497,18 @@ def preview_document():
                         pass
         else:
             return jsonify({"success": False, "error": "Invalid action type"}), 400
+
+        if inline_mode:
+            with open(temp_docx_path, "rb") as fh:
+                data = io.BytesIO(fh.read())
+            try:
+                os.remove(temp_docx_path)
+            except Exception:
+                pass
+            resp = send_file(data, mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                             as_attachment=False, download_name="live_preview.docx")
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
             
         # Upload the temporary preview doc to OneDrive previews folder
         if os.environ.get("ONEDRIVE_PREVIEW_SHARE_URL") or os.environ.get("ONEDRIVE_SHARE_URL"):

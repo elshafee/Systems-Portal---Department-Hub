@@ -115,6 +115,21 @@
         display: none;
     }
 
+    /* Exact preview: the real generated .docx rendered in the page */
+    .exact-preview-wrap { width: 100%; }
+    .exact-preview-status {
+        display: flex; align-items: center; justify-content: space-between;
+        font-size: 12px; color: #475569; margin-bottom: 8px; gap: 8px;
+    }
+    .exact-preview-host { width: 100%; overflow: hidden; position: relative; }
+    .exact-preview-host .exact-preview-inner { transform-origin: top left; }
+    .exact-preview-host section.docx {
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+        margin: 0 0 16px 0 !important;
+        background: #fff;
+    }
+    .exact-preview-host.is-updating { opacity: .55; transition: opacity .2s; }
+
     .a4-header img {
         height: 45px;
         object-fit: contain;
@@ -502,6 +517,7 @@
                                         onclick="addNewTableBuilder()">+ إضافة جدول آخر</button>
                                 </div>
                                 <input type="hidden" name="tables_data" id="direct_table_data_hidden" value="[]">
+                                <input type="hidden" name="table_styles" id="direct_table_styles_hidden" value="[]">
                                 <div id="table-builders-container">
                                     <div
                                         class="table-builder-ui border p-3 rounded bg-light mb-3 dynamic-table-container">
@@ -611,7 +627,22 @@
 
             <!-- Live Preview Side -->
             <div class="col-lg-6 mb-4">
-                <div class="a4-preview-container">
+                <div class="a4-preview-container" style="flex-direction: column;">
+                    <div class="exact-preview-wrap" id="exactPreviewWrap" style="display:none;">
+                        <div class="exact-preview-status">
+                            <span><i class="bi bi-file-earmark-check text-success"></i>
+                                معاينة مطابقة للملف النهائي (Exact output preview)</span>
+                            <span class="d-flex align-items-center gap-2">
+                                <span id="exactPreviewState" class="text-muted"></span>
+                                <button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="printExactPreview()"
+                                    title="Save the preview as PDF (choose 'Save as PDF' in the print window)">
+                                    <i class="bi bi-file-earmark-pdf"></i> حفظ PDF</button>
+                            </span>
+                        </div>
+                        <div class="exact-preview-host" id="exactPreviewHost">
+                            <div class="exact-preview-inner" id="exactPreviewInner"></div>
+                        </div>
+                    </div>
                     <div class="a4-paper" id="a4Preview">
                         <!-- Header is baked into the background image -->
                         <div class="a4-meta" style="direction: rtl; text-align: right;">
@@ -847,6 +878,273 @@
 {% endblock %}
 
 {% block scripts %}
+<!-- Bundled locally so the exact preview never depends on a CDN being reachable -->
+<script src="{{ url_for('static', filename='vendor/jszip-3.10.1.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
+<script>
+    // ── Exact live preview ──────────────────────────────────────────────────
+    // Builds the real .docx on the server (same code as the final download) and
+    // renders it here, so signatures, logos, tables and spacing match the output.
+    const EXACT_PREVIEW_URL = '{{ url_for("preview_document") }}';
+    const EXACT_PAGE_WIDTH_PX = 794;  // A4 width at 96 dpi
+    let exactPreviewTimer = null, exactPreviewCtrl = null, exactPreviewSeq = 0;
+
+    function scheduleExactPreview(delay = 900) {
+        clearTimeout(exactPreviewTimer);
+        exactPreviewTimer = setTimeout(renderExactPreview, delay);
+    }
+
+    function setExactPreviewState(text) {
+        const el = document.getElementById('exactPreviewState');
+        if (el) el.textContent = text;
+    }
+
+    // Full-page background pictures are anchored to the page in Word; the renderer
+    // places them inside the header box, so pin them to the page's top-left corner.
+    function pinPageBackgrounds(root) {
+        root.querySelectorAll('section.docx').forEach(section => {
+            const sectionWidth = section.getBoundingClientRect().width || EXACT_PAGE_WIDTH_PX;
+            section.querySelectorAll('header img, footer img').forEach(img => {
+                const w = img.getBoundingClientRect().width;
+                if (w >= sectionWidth * 0.9) {
+                    const holder = img.parentElement;
+                    img.style.position = 'absolute';
+                    img.style.left = '0';
+                    img.style.top = '0';
+                    img.style.zIndex = '0';
+                    img.style.pointerEvents = 'none';
+                    section.insertBefore(img, section.firstChild);
+                    if (holder && !holder.children.length) holder.remove();
+                }
+            });
+        });
+    }
+
+    // The renderer does not understand Word's right-to-left rules, so apply them here.
+    // 1) Read which tables are RTL (w:bidiVisual) from the .docx itself, in document order.
+    async function readRtlTableFlags(blob) {
+        try {
+            const zip = await JSZip.loadAsync(blob);
+            const xml = await zip.file('word/document.xml').async('string');
+            const doc = new DOMParser().parseFromString(xml, 'application/xml');
+            const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+            // Footer distance from the page's bottom edge (w:pgMar/@w:footer, in twentieths of a point).
+            const pgMar = doc.getElementsByTagNameNS(W, 'pgMar')[0];
+            window.__docxFooterPt = pgMar && pgMar.getAttributeNS(W, 'footer')
+                ? parseFloat(pgMar.getAttributeNS(W, 'footer')) / 20 : null;
+            // Cells marked "don't wrap" (w:noWrap), e.g. the signature lines, in document order.
+            window.__docxNoWrapCells = Array.from(doc.getElementsByTagNameNS(W, 'tc')).map(tc => {
+                const tcPr = Array.from(tc.children).find(c => c.localName === 'tcPr');
+                return !!(tcPr && Array.from(tcPr.children).some(c => c.localName === 'noWrap'));
+            });
+            return Array.from(doc.getElementsByTagNameNS(W, 'tbl')).map(tbl => {
+                const tblPr = Array.from(tbl.children).find(c => c.localName === 'tblPr');
+                const flag = tblPr && Array.from(tblPr.children).find(c => c.localName === 'bidiVisual');
+                if (!flag) return false;
+                const v = flag.getAttributeNS(W, 'val');
+                return v === null || v === '' || !['0', 'false', 'off'].includes(v);
+            });
+        } catch (e) { return null; }
+    }
+
+    // 2) Apply them to the rendered HTML (must run while it is attached to the page).
+    function applyWordRtlRules(root, rtlTableFlags) {
+        const tables = root.querySelectorAll('article table');
+        if (rtlTableFlags && rtlTableFlags.length === tables.length) {
+            tables.forEach((t, i) => { if (rtlTableFlags[i]) t.setAttribute('dir', 'rtl'); });
+        }
+        const noWrap = window.__docxNoWrapCells;
+        const cells = root.querySelectorAll('article td');
+        if (noWrap && noWrap.length === cells.length) {
+            cells.forEach((td, i) => {
+                if (!noWrap[i]) return;
+                td.style.whiteSpace = 'nowrap';
+                td.querySelectorAll('span').forEach(sp => { sp.style.whiteSpace = 'pre'; });
+            });
+        }
+        // In an RTL Word paragraph, jc="left" means the leading (right) edge and
+        // jc="right" means the trailing (left) edge: mirror what the renderer wrote.
+        root.querySelectorAll('section.docx p').forEach(p => {
+            const cs = getComputedStyle(p);
+            if (cs.direction !== 'rtl') return;
+            if (cs.textAlign === 'left' || cs.textAlign === 'start') p.style.textAlign = 'right';
+            else if (cs.textAlign === 'right' || cs.textAlign === 'end') p.style.textAlign = 'left';
+        });
+    }
+
+    // The renderer only breaks pages at explicit page breaks, so a long letter would run
+    // over the footer. Split overflowing content onto new pages that repeat the page
+    // design (background, header, footer), the way Word flows text onto page 2.
+    // Word puts the footer at the footer distance from the page's bottom edge; the renderer
+    // stacks it at the top of the bottom margin instead (too high). Pin it where Word puts it.
+    function placeFooters(root) {
+        const footerPt = window.__docxFooterPt;
+        if (footerPt == null) return;
+        root.querySelectorAll('section.docx').forEach(sec => {
+            const footer = sec.querySelector(':scope > footer');
+            if (!footer) return;
+            const cs = getComputedStyle(sec);
+            footer.style.position = 'absolute';
+            footer.style.left = cs.paddingLeft;
+            footer.style.right = cs.paddingRight;
+            footer.style.bottom = footerPt + 'pt';
+            footer.style.margin = '0';
+            footer.style.minHeight = '0';      // content sits on the footer distance, like Word
+            footer.style.zIndex = '1';
+        });
+    }
+
+    function paginateSections(root) {
+        const sections = Array.from(root.querySelectorAll('section.docx'));
+        for (let i = 0; i < sections.length && i < 30; i++) {
+            const sec = sections[i];
+            sec.style.height = sec.style.minHeight || '842pt';
+            sec.style.overflow = 'hidden';
+            const art = sec.querySelector(':scope > article');
+            if (!art) continue;
+            const footer = sec.querySelector(':scope > footer');
+            const secRect = sec.getBoundingClientRect();
+            const padBottom = parseFloat(getComputedStyle(sec).paddingBottom) || 0;
+            const footerTop = footer && footer.offsetHeight && footer.style.position !== 'absolute'
+                ? footer.getBoundingClientRect().top : Infinity;
+            const limit = Math.min(secRect.bottom - padBottom, footerTop) + 1;
+
+            const blocks = Array.from(art.children);
+            let cut = blocks.findIndex(el => el.getBoundingClientRect().bottom > limit);
+            if (cut === -1) continue;
+            if (cut === 0) cut = 1;            // a single block taller than a page stays put
+            if (cut >= blocks.length) continue;
+
+            const next = sec.cloneNode(true);  // same background, header and footer
+            next.querySelector(':scope > article').replaceChildren(...blocks.slice(cut));
+            sec.after(next);
+            sections.splice(i + 1, 0, next);
+        }
+    }
+
+    // "Save PDF": print exactly the rendered pages, A4, no margins, colours kept.
+    function printExactPreview() {
+        const inner = document.getElementById('exactPreviewInner');
+        if (!inner || !inner.querySelector('section.docx')) {
+            alert('المعاينة غير جاهزة بعد، انتظر لحظة ثم حاول مرة أخرى.');
+            return;
+        }
+        const subject = (document.querySelector('#direct-form [name="subject"]')?.value || '').trim();
+        const title = (subject || 'خطاب').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80);
+        const win = window.open('', '_blank');
+        if (!win) { alert('اسمح بالنوافذ المنبثقة (pop-ups) لهذا الموقع لحفظ PDF.'); return; }
+        const doc = win.document;
+        doc.open();
+        doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
+        doc.close();
+        doc.title = title;
+        const pageCss = doc.createElement('style');
+        pageCss.textContent = `
+            @page { size: A4; margin: 0; }
+            html, body { margin: 0; padding: 0; background: #fff; }
+            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            /* Each rendered page is exactly one A4 sheet; anything past its edge is clipped
+               so a few pixels of overflow can never spill onto an extra blank page. */
+            section.docx {
+                box-shadow: none !important; margin: 0 !important;
+                width: 210mm !important; height: 297mm !important; min-height: 0 !important;
+                max-height: 297mm !important; overflow: hidden !important; box-sizing: border-box !important;
+                break-inside: avoid; page-break-inside: avoid;
+                break-after: page; page-break-after: always;
+            }
+            section.docx:last-of-type { break-after: auto !important; page-break-after: auto !important; }`;
+        doc.head.appendChild(pageCss);
+        doc.body.innerHTML = inner.innerHTML;
+        while (doc.body.lastChild && doc.body.lastChild.nodeType === 3) doc.body.lastChild.remove();
+        const imgs = Array.from(doc.images);
+        Promise.all(imgs.map(img => img.complete ? null : new Promise(r => { img.onload = img.onerror = r; })))
+            .then(() => setTimeout(() => { win.focus(); win.print(); }, 300));
+    }
+
+    function fitExactPreview() {
+        const host = document.getElementById('exactPreviewHost');
+        const inner = document.getElementById('exactPreviewInner');
+        if (!host || !inner || !inner.firstChild) return;
+        const scale = Math.min(1, host.clientWidth / EXACT_PAGE_WIDTH_PX);
+        inner.style.width = EXACT_PAGE_WIDTH_PX + 'px';
+        inner.style.transform = `scale(${scale})`;
+        host.style.height = (inner.scrollHeight * scale) + 'px';
+    }
+    window.addEventListener('resize', fitExactPreview);
+    document.addEventListener('DOMContentLoaded', () => scheduleExactPreview(300));
+
+    function showFallbackPreview(reason) {
+        const wrap = document.getElementById('exactPreviewWrap');
+        const paper = document.getElementById('a4Preview');
+        if (wrap && !wrap.dataset.rendered) wrap.style.display = 'none';
+        if (paper && !(wrap && wrap.dataset.rendered)) paper.style.display = '';
+        if (reason) setExactPreviewState(reason);
+    }
+
+    async function renderExactPreview() {
+        const form = document.getElementById('direct-form');
+        const wrap = document.getElementById('exactPreviewWrap');
+        const host = document.getElementById('exactPreviewHost');
+        const inner = document.getElementById('exactPreviewInner');
+        if (!form || !wrap || !inner) return;
+        if (!window.docx || !window.JSZip) { showFallbackPreview(''); return; }
+
+        try {
+            if (typeof syncEditorToHidden === 'function') syncEditorToHidden();
+            if (typeof updateDirectTableData === 'function') updateDirectTableData();
+            if (typeof updateImageSizes === 'function') updateImageSizes();
+        } catch (e) { }
+
+        const fd = new FormData(form);
+        fd.set('action_type', 'direct_template');
+        fd.set('render_mode', 'inline');
+
+        if (exactPreviewCtrl) exactPreviewCtrl.abort();
+        exactPreviewCtrl = new AbortController();
+        const seq = ++exactPreviewSeq;
+        host.classList.add('is-updating');
+        setExactPreviewState('جاري التحديث… (updating)');
+
+        try {
+            const resp = await fetch(EXACT_PREVIEW_URL, { method: 'POST', body: fd, signal: exactPreviewCtrl.signal });
+            const type = resp.headers.get('content-type') || '';
+            if (!resp.ok || type.includes('json') || type.includes('html')) {
+                throw new Error('preview request failed (' + resp.status + ')');
+            }
+            const blob = await resp.blob();
+            if (seq !== exactPreviewSeq) return;
+            const rtlTableFlags = await readRtlTableFlags(blob);
+
+            const staging = document.createElement('div');
+            staging.style.cssText = 'position:absolute; left:-10000px; top:0; width:' + EXACT_PAGE_WIDTH_PX + 'px;';
+            document.body.appendChild(staging);
+            await docx.renderAsync(blob, staging, null, {
+                inWrapper: false, breakPages: true, ignoreLastRenderedPageBreak: true,
+                renderHeaders: true, renderFooters: true, experimental: true, useBase64URL: true
+            });
+            pinPageBackgrounds(staging);
+            applyWordRtlRules(staging, rtlTableFlags);
+            placeFooters(staging);
+            paginateSections(staging);
+            if (seq !== exactPreviewSeq) { staging.remove(); return; }
+
+            inner.replaceChildren(...staging.childNodes);
+            staging.remove();
+            wrap.style.display = '';
+            wrap.dataset.rendered = '1';
+            const paper = document.getElementById('a4Preview');
+            if (paper) paper.style.display = 'none';
+            fitExactPreview();
+            setExactPreviewState('محدّث (up to date)');
+        } catch (e) {
+            if (e.name === 'AbortError') return;
+            console.warn('[exact preview]', e);
+            showFallbackPreview('تعذر التحديث (could not update)');
+        } finally {
+            if (seq === exactPreviewSeq) host.classList.remove('is-updating');
+        }
+    }
+</script>
 <script>
     const input = document.getElementById('docx_file');
     const dropZone = document.getElementById('drop-zone');
@@ -1484,8 +1782,74 @@
       </div>
     `;
         container.appendChild(newBuilder);
+        ensureTableDesignPanels();
         updateTableLabels();
     }
+
+    // ── Table design (applied to the generated Word file and the exact preview) ──
+    function tableDesignPanelHtml() {
+        return `
+      <details class="table-design mt-2 border rounded bg-white px-2 py-1" style="font-size:12.5px;">
+        <summary style="cursor:pointer; font-weight:600; color:#0f2744;">
+          <i class="bi bi-palette"></i> تصميم الجدول (Table design)
+        </summary>
+        <div class="row g-2 mt-1 pb-2" style="direction: rtl;">
+          <div class="col-6 col-md-4"><label class="form-label mb-0">لون رأس الجدول</label>
+            <input type="color" class="form-control form-control-color w-100" data-style="header_bg" value="#343176"></div>
+          <div class="col-6 col-md-4"><label class="form-label mb-0">لون نص الرأس</label>
+            <input type="color" class="form-control form-control-color w-100" data-style="header_color" value="#ffffff"></div>
+          <div class="col-6 col-md-4"><label class="form-label mb-0">لون الخلايا</label>
+            <input type="color" class="form-control form-control-color w-100" data-style="body_bg" value="#f4f6f9"></div>
+          <div class="col-6 col-md-4"><label class="form-label mb-0">لون نص الخلايا</label>
+            <input type="color" class="form-control form-control-color w-100" data-style="body_color" value="#000000"></div>
+          <div class="col-6 col-md-4"><label class="form-label mb-0">لون الحدود</label>
+            <input type="color" class="form-control form-control-color w-100" data-style="border_color" value="#343176"></div>
+          <div class="col-6 col-md-4"><label class="form-label mb-0">سمك الحدود</label>
+            <select class="form-select form-select-sm" data-style="border_size">
+              <option value="0">بدون حدود</option>
+              <option value="4" selected>رفيع (½ pt)</option>
+              <option value="8">متوسط (1 pt)</option>
+              <option value="12">سميك (1½ pt)</option>
+              <option value="18">سميك جداً (2¼ pt)</option>
+            </select></div>
+          <div class="col-6 col-md-4"><label class="form-label mb-0">حجم الخط</label>
+            <select class="form-select form-select-sm" data-style="font_size">
+              <option value="" selected>تلقائي</option>
+              <option value="9">9</option><option value="10">10</option><option value="11">11</option>
+              <option value="12">12</option><option value="14">14</option><option value="16">16</option>
+            </select></div>
+          <div class="col-6 col-md-4"><label class="form-label mb-0">محاذاة النص</label>
+            <select class="form-select form-select-sm" data-style="align">
+              <option value="center" selected>توسيط</option>
+              <option value="right">يمين</option>
+              <option value="left">يسار</option>
+            </select></div>
+          <div class="col-12 col-md-4 d-flex flex-column justify-content-end gap-1">
+            <label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-style="header_row" checked>
+              <span class="form-check-label">الصف الأول رأس للجدول</span></label>
+            <label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-style="header_bold" checked>
+              <span class="form-check-label">رأس بخط عريض</span></label>
+            <label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-style="full_width" checked>
+              <span class="form-check-label">بعرض الصفحة</span></label>
+          </div>
+        </div>
+      </details>`;
+    }
+
+    function ensureTableDesignPanels() {
+        document.querySelectorAll('.dynamic-table-container').forEach(c => {
+            if (!c.querySelector('.table-design')) c.insertAdjacentHTML('beforeend', tableDesignPanelHtml());
+        });
+    }
+
+    function readTableStyle(container) {
+        const style = {};
+        container.querySelectorAll('.table-design [data-style]').forEach(el => {
+            style[el.dataset.style] = el.type === 'checkbox' ? el.checked : el.value;
+        });
+        return style;
+    }
+    document.addEventListener('DOMContentLoaded', ensureTableDesignPanels);
 
     function removeTableBuilder(btn) {
         btn.closest('.dynamic-table-container').remove();
@@ -1946,6 +2310,12 @@
         });
 
         document.getElementById('direct_table_data_hidden').value = JSON.stringify(tablesData);
+        const stylesHidden = document.getElementById('direct_table_styles_hidden');
+        if (stylesHidden) {
+            ensureTableDesignPanels();
+            stylesHidden.value = JSON.stringify(
+                Array.from(document.querySelectorAll('.dynamic-table-container')).map(readTableStyle));
+        }
     }
 
     document.getElementById('direct-form').addEventListener('submit', function () {
@@ -2065,6 +2435,7 @@
         } catch (e) { }
 
         if (document.getElementById('previewBody')) document.getElementById('previewBody').innerHTML = bodyHtml;
+        if (typeof scheduleExactPreview === 'function') scheduleExactPreview();
     }
 
     function updateHeaderVisibility() {

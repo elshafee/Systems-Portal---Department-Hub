@@ -4,7 +4,7 @@
 # Cleanup trap to prevent zombie processes
 trap "echo 'Shutting down servers...'; pkill -f 'flask run'; pkill -f 'python3 app.py'; exit" INT TERM EXIT
 
-# Set PYTHONPATH so child apps can import from the root 'services' folder
+# Each app imports its own modules (core_app/services); PYTHONPATH is just a fallback
 export PYTHONPATH=$(pwd)
 # Load secrets (DB URLs, keys) from .env.secrets — see .env.secrets.example
 if [ ! -f .env.secrets ]; then

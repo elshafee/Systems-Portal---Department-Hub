@@ -177,20 +177,10 @@ def replace_placeholder(input_path: str, output_path: str, replacement: str, tab
                     if "وكيل كلية الهندسة" in cell.text:
                         is_vice_dean_doc = True
                         break
-    if is_vice_dean_doc:
-        for s in doc.sections:
-            s.bottom_margin = Pt(65)
-            s.footer_distance = Pt(40)
-            footer_p = s.footer.paragraphs[0] if s.footer.paragraphs else s.footer.add_paragraph()
-            pPr = footer_p._element.get_or_add_pPr()
-            if not pPr.xpath('w:pBdr/w:top'):
-                pBdr = parse_xml(f'<w:pBdr {nsdecls("w")}><w:top w:val="single" w:sz="12" w:space="6" w:color="AD8934"/></w:pBdr>')
-                pPr.append(pBdr)
-            # Indent from the left so the line does not cross into the decorative corner wave graphic on the bottom-left
-            if not pPr.xpath('w:ind'):
-                pPr.append(parse_xml(f'<w:ind {nsdecls("w")} w:left="3400"/>'))
-            else:
-                pPr.xpath('w:ind')[0].set(qn('w:left'), '3400')
+    # Page layout (margins, footer line) only for real Vice Dean letters, never ESSIC
+    is_vice_dean_layout = is_strict_vice_dean_doc(doc, input_path)
+    if is_vice_dean_layout:
+        apply_vice_dean_page_layout(doc)
 
     # 1. Body paragraphs
     for paragraph in doc.paragraphs:
@@ -236,20 +226,10 @@ def process_reserve_document(input_path: str, output_path: str, full_code: str, 
                     if "وكيل كلية الهندسة" in cell.text:
                         is_vice_dean_doc = True
                         break
-    if is_vice_dean_doc:
-        for s in doc.sections:
-            s.bottom_margin = Pt(65)
-            s.footer_distance = Pt(40)
-            footer_p = s.footer.paragraphs[0] if s.footer.paragraphs else s.footer.add_paragraph()
-            pPr = footer_p._element.get_or_add_pPr()
-            if not pPr.xpath('w:pBdr/w:top'):
-                pBdr = parse_xml(f'<w:pBdr {nsdecls("w")}><w:top w:val="single" w:sz="12" w:space="6" w:color="AD8934"/></w:pBdr>')
-                pPr.append(pBdr)
-            # Indent from the left so the line does not cross into the decorative corner wave graphic on the bottom-left
-            if not pPr.xpath('w:ind'):
-                pPr.append(parse_xml(f'<w:ind {nsdecls("w")} w:left="3400"/>'))
-            else:
-                pPr.xpath('w:ind')[0].set(qn('w:left'), '3400')
+    # Page layout (margins, footer line) only for real Vice Dean letters, never ESSIC
+    is_vice_dean_layout = is_strict_vice_dean_doc(doc, input_path)
+    if is_vice_dean_layout:
+        apply_vice_dean_page_layout(doc)
 
     def _clean_text(text: str):
         if not text:
@@ -404,6 +384,214 @@ def format_vice_dean_code_paragraph(paragraph, full_text=None):
     return True
 
 
+LETTER_FONT = "Times New Roman"
+VICE_DEAN_GOLD = "AD8934"
+
+
+def is_strict_vice_dean_doc(doc, input_path: str) -> bool:
+    """
+    True only for real Vice Dean letters. (The older check also matched ESSIC letters,
+    whose signature mentions "وكيل كلية الهندسة", and gave them the Vice Dean page layout.)
+    """
+    path = (input_path or "").lower()
+    if any(k in path for k in ("vice_dean", "hueed", "csed")):
+        return True
+    if any(k in path for k in ("essic", "aie")):
+        return False
+    text = " ".join(c.text for t in doc.tables for r in t.rows for c in r.cells)
+    return "وكيل كلية الهندسة" in text and "مدير مركز الخدمات" not in text and "ESSIC" not in text
+
+
+def apply_vice_dean_page_layout(doc):
+    """Bottom margin clear of the corner wave, and a gold double footer line like the side frame."""
+    # Same page design on every page: the template had "different odd & even pages" on with an
+    # empty even-page header/footer, so page 2 lost its background and footer line.
+    doc.settings.odd_and_even_pages_header_footer = False
+    for s in doc.sections:
+        s.bottom_margin = Pt(150)   # keep text clear of the bottom-left wave graphic (template uses 160)
+        s.footer_distance = Pt(48)  # footer line sits just above the contact details
+        footer_p = s.footer.paragraphs[0] if s.footer.paragraphs else s.footer.add_paragraph()
+        pPr = footer_p._element.get_or_add_pPr()
+        for old in pPr.xpath('w:pBdr'):
+            pPr.remove(old)
+        pBdr = parse_xml(f'<w:pBdr {nsdecls("w")}><w:top w:val="double" w:sz="12" w:space="4" '
+                         f'w:color="{VICE_DEAN_GOLD}"/></w:pBdr>')
+        pPr.insert_element_before(pBdr, 'w:shd', 'w:tabs', 'w:suppressAutoHyphens', 'w:kinsoku',
+                                  'w:wordWrap', 'w:overflowPunct', 'w:topLinePunct', 'w:autoSpaceDE',
+                                  'w:autoSpaceDN', 'w:bidi', 'w:adjustRightInd', 'w:snapToGrid',
+                                  'w:spacing', 'w:ind', 'w:contextualSpacing', 'w:mirrorIndents',
+                                  'w:suppressOverlap', 'w:jc', 'w:textDirection', 'w:textAlignment',
+                                  'w:textboxTightWrap', 'w:outlineLvl', 'w:divId', 'w:cnfStyle',
+                                  'w:rPr', 'w:sectPr', 'w:pPrChange')
+        # Indent from the left so the line does not cross the decorative corner wave graphic
+        ind = pPr.find(qn('w:ind'))
+        if ind is None:
+            pPr.insert_element_before(parse_xml(f'<w:ind {nsdecls("w")} w:left="3400"/>'),
+                                      'w:contextualSpacing', 'w:mirrorIndents', 'w:suppressOverlap', 'w:jc',
+                                      'w:textDirection', 'w:textAlignment', 'w:textboxTightWrap',
+                                      'w:outlineLvl', 'w:divId', 'w:cnfStyle', 'w:rPr', 'w:sectPr', 'w:pPrChange')
+        else:
+            ind.set(qn('w:left'), '3400')
+
+
+def _set_run_font(run, name=LETTER_FONT, size_pt=None):
+    """Set the font for Latin *and* Arabic text (Arabic uses the w:cs font in Word)."""
+    rPr = run._element.get_or_add_rPr()
+    rFonts = rPr.find(qn('w:rFonts'))
+    if rFonts is None:
+        rFonts = OxmlElement('w:rFonts')
+        rPr.insert(0, rFonts)
+    for attr in ('w:ascii', 'w:hAnsi', 'w:cs', 'w:eastAsia'):
+        rFonts.set(qn(attr), name)
+    for attr in ('w:asciiTheme', 'w:hAnsiTheme', 'w:cstheme', 'w:eastAsiaTheme', 'w:hint'):
+        if rFonts.get(qn(attr)) is not None:
+            del rFonts.attrib[qn(attr)]
+    if size_pt:
+        run.font.size = Pt(size_pt)
+        for szcs in rPr.findall(qn('w:szCs')):
+            rPr.remove(szcs)
+        szcs = OxmlElement('w:szCs')
+        szcs.set(qn('w:val'), str(int(round(size_pt * 2))))
+        rPr.append(szcs)
+
+
+def _text_width_dxa(doc) -> int:
+    s = doc.sections[0]
+    return int((s.page_width - s.left_margin - s.right_margin) / 635)  # EMU -> twentieths of a point
+
+
+def _fit_table_to_text_width(table, width_dxa, equal_columns=False):
+    """Make a table exactly as wide as the text area, with no left indent, centred."""
+    tblPr = table._element.tblPr
+    for name in ('w:tblW', 'w:tblInd', 'w:jc'):
+        for el in tblPr.findall(qn(name)):
+            tblPr.remove(el)
+    tblPr.append(parse_xml(f'<w:tblW {nsdecls("w")} w:w="{width_dxa}" w:type="dxa"/>'))
+    tblPr.append(parse_xml(f'<w:jc {nsdecls("w")} w:val="center"/>'))
+    tblPr.append(parse_xml(f'<w:tblInd {nsdecls("w")} w:w="0" w:type="dxa"/>'))
+    _normalize_tblPr(tblPr)
+    cols = table._element.xpath('./w:tblGrid/w:gridCol')
+    if not cols:
+        return
+    old = [int(c.get(qn('w:w')) or 0) for c in cols]
+    total = sum(old) or 1
+    new = [width_dxa // len(cols)] * len(cols) if equal_columns else [round(w * width_dxa / total) for w in old]
+    for c, w in zip(cols, new):
+        c.set(qn('w:w'), str(w))
+    for r in table.rows:
+        for c, w in zip(r.cells, new):
+            tcW = c._tc.get_or_add_tcPr().find(qn('w:tcW'))
+            if tcW is not None:
+                tcW.set(qn('w:w'), str(w))
+                tcW.set(qn('w:type'), 'dxa')
+
+
+def polish_vice_dean_letter(doc):
+    """Layout and typography fixes for the Vice Dean letter (logos, sender table, fonts, greeting)."""
+    width = _text_width_dxa(doc)
+
+    for t in doc.tables:
+        if is_body_table(t):
+            continue
+        xml = t._element.xml
+        text = re.sub(r'[\u0640\s\u200e\u200f\u202a-\u202e:：]', '', ' '.join(c.text for r in t.rows for c in r.cells))
+        # Logo row: centred on the page, each logo centred in its cell
+        if '<w:drawing' in xml and len(t.rows) == 1 and len(t.columns) == 3:
+            _fit_table_to_text_width(t, width, equal_columns=True)
+            for c in t.rows[0].cells:
+                for p in c.paragraphs:
+                    apply_p_dir_and_align(p, 'ltr', 'center')
+        # Sender / recipient / subject table: same width as the text, a little air inside the gold lines
+        elif len(t.rows) == 3 and any(k in text for k in ('الراسل', 'المرسل', 'الموضوع')):
+            _fit_table_to_text_width(t, width)
+            for c in t.rows[0].cells:
+                for p in c.paragraphs:
+                    p.paragraph_format.space_before = Pt(6)
+            for c in t.rows[-1].cells:
+                for p in c.paragraphs:
+                    p.paragraph_format.space_after = Pt(6)
+        # Signature: Times New Roman like the rest of the letter
+        elif 'محمد كمال' in text or 'وكيلكلية' in text:
+            for r in t.rows:
+                for c in r.cells:
+                    for p in c.paragraphs:
+                        for run in p.runs:
+                            _set_run_font(run)
+
+    paras = doc.paragraphs
+    # Body text size (12.5 pt for long letters, 14 pt for short ones) = most common size in the body
+    sizes = [run.font.size.pt for p in paras if p.style is not None and p.style.name == 'Normal'
+             for run in p.runs if run.font.size and run.text.strip()]
+    body_pt = max(set(sizes), key=sizes.count) if sizes else 12.5
+
+    for i, p in enumerate(paras):
+        t = p.text
+        if 'عناية' in t:
+            for run in p.runs:
+                _set_run_font(run)
+            # Breathing room below the sender table's bottom gold line
+            p.paragraph_format.space_before = Pt(12)
+            if i + 1 < len(paras):              # the position line under the name
+                for run in paras[i + 1].runs:
+                    _set_run_font(run)
+        elif 'يسعدنا' in t or 'يسرنا' in t:
+            # Same font and size as the body; one line at that size
+            for run in p.runs:
+                _set_run_font(run, size_pt=body_pt)
+
+
+SIGNATURE_FONT_PT = 12          # standard size for the signature block of an official letter
+SIGNATURE_COL_DXA = 6500        # ~11.5 cm: room for the title and the name on one line each
+
+
+def _fit_signature_cell(table, row, sig_cell):
+    """Keep each signature line (title, name) on a single line at the standard size."""
+    # 1. Standard signature size: shrink anything larger than 12 pt (never enlarge).
+    for p in sig_cell.paragraphs:
+        for run in p.runs:
+            if run.font.size is None or run.font.size.pt > SIGNATURE_FONT_PT:
+                run.font.size = Pt(SIGNATURE_FONT_PT)
+                rPr = run._element.get_or_add_rPr()
+                for szcs in rPr.findall(qn('w:szCs')):
+                    rPr.remove(szcs)
+                szcs = OxmlElement('w:szCs')
+                szcs.set(qn('w:val'), str(SIGNATURE_FONT_PT * 2))
+                rPr.append(szcs)
+
+    # 2. Widen the signature column, taking the space from the empty column beside it.
+    cells = row.cells
+    grid_cols = table._element.xpath('./w:tblGrid/w:gridCol')
+    if len(cells) == 2 and len(grid_cols) == 2:
+        sig_idx = 1 if cells[1] is sig_cell or cells[1]._tc is sig_cell._tc else 0
+        total = sum(int(g.get(qn('w:w')) or 0) for g in grid_cols) or 9020
+        sig_w = min(SIGNATURE_COL_DXA, total - 1000)
+        widths = [0, 0]
+        widths[sig_idx], widths[1 - sig_idx] = sig_w, total - sig_w
+        for g, w in zip(grid_cols, widths):
+            g.set(qn('w:w'), str(w))
+        for r in table.rows:
+            for c, w in zip(r.cells, widths):
+                tcPr = c._tc.get_or_add_tcPr()
+                tcW = tcPr.find(qn('w:tcW'))
+                if tcW is None:
+                    tcW = OxmlElement('w:tcW')
+                    tcPr.insert(0, tcW)
+                tcW.set(qn('w:w'), str(w))
+                tcW.set(qn('w:type'), 'dxa')
+
+    # 3. Ask Word not to wrap the signature lines.
+    tcPr = sig_cell._tc.get_or_add_tcPr()
+    if tcPr.find(qn('w:noWrap')) is None:
+        nw = OxmlElement('w:noWrap')
+        anchor = tcPr.find(qn('w:tcMar'))
+        if anchor is None:
+            anchor = tcPr.find(qn('w:vAlign'))
+        if anchor is not None:
+            anchor.addprevious(nw)
+        else:
+            tcPr.append(nw)
+
+
 def enhance_signature_table(table):
     """
     Enhances the signature table layout:
@@ -434,6 +622,7 @@ def enhance_signature_table(table):
             sig_cell = r.cells[0]
 
         if sig_cell is not None:
+            _fit_signature_cell(table, r, sig_cell)
             tcPr = sig_cell._tc.get_or_add_tcPr()
 
             # Add compact cell margins for breathing space without excessive height
@@ -488,6 +677,33 @@ def enhance_signature_table(table):
                 pPr_name.insert_element_before(sp_name, 'w:ind', 'w:jc', 'w:rPr', 'w:sectPr')
 
 
+BODY_TABLE_MARKER = "BODY_TABLE"
+
+_TBLPR_ORDER = ['tblStyle', 'tblpPr', 'tblOverlap', 'bidiVisual', 'tblStyleRowBandSize',
+                'tblStyleColBandSize', 'tblW', 'jc', 'tblCellSpacing', 'tblInd', 'tblBorders',
+                'shd', 'tblLayout', 'tblCellMar', 'tblLook', 'tblCaption', 'tblDescription']
+
+
+def _normalize_tblPr(tblPr):
+    """Keep one of each child, in the order the OOXML schema requires (last value wins)."""
+    latest = {}
+    for child in list(tblPr):
+        latest[child.tag.split('}')[-1]] = child
+        tblPr.remove(child)
+    for name in _TBLPR_ORDER:
+        if name in latest:
+            tblPr.append(latest.pop(name))
+    for child in latest.values():
+        tblPr.append(child)
+
+
+def is_body_table(table) -> bool:
+    """True for tables the user inserted into the letter body (never restyled by cleanup)."""
+    tblPr = table._element.tblPr
+    cap = tblPr.find(qn('w:tblCaption')) if tblPr is not None else None
+    return cap is not None and cap.get(qn('w:val')) == BODY_TABLE_MARKER
+
+
 def clean_vice_dean_tables(doc, table_values_align: str = 'right'):
     """
     Cleans up Vice Dean document tables to ensure:
@@ -499,6 +715,8 @@ def clean_vice_dean_tables(doc, table_values_align: str = 'right'):
     val_align = (table_values_align or 'right').lower()
 
     for t_idx, t in enumerate(doc.tables):
+        if is_body_table(t):
+            continue
         tblPr = t._element.tblPr
         shd = tblPr.find(qn('w:shd'))
         if shd is not None:
@@ -741,6 +959,44 @@ def extract_html_tables(html_text: str, start_index: int = 1):
     return ''.join(out), tables
 
 
+DEFAULT_TABLE_STYLE = {
+    'header_bg': '343176', 'header_color': 'FFFFFF', 'body_bg': 'F4F6F9', 'body_color': '000000',
+    'border_color': '343176', 'border_size': 4, 'font_size': 0, 'align': 'center',
+    'header_row': True, 'header_bold': True, 'full_width': True,
+}
+
+
+def normalize_table_style(raw) -> dict:
+    """Validate one table-design dict from the form; unknown/invalid values fall back to defaults."""
+    style = dict(DEFAULT_TABLE_STYLE)
+    if not isinstance(raw, dict):
+        return style
+
+    def color(v, default):
+        v = str(v or '').strip().lstrip('#')
+        return v.upper() if re.fullmatch(r'[0-9a-fA-F]{6}', v) else default
+
+    for key in ('header_bg', 'header_color', 'body_bg', 'body_color', 'border_color'):
+        if key in raw:
+            style[key] = color(raw.get(key), style[key])
+    try:
+        # border width in eighths of a point (Word's w:sz); 0 = no borders
+        style['border_size'] = max(0, min(48, int(float(raw.get('border_size', style['border_size'])))))
+    except (TypeError, ValueError):
+        pass
+    try:
+        fs = float(raw.get('font_size', 0) or 0)
+        style['font_size'] = fs if 6 <= fs <= 36 else 0
+    except (TypeError, ValueError):
+        pass
+    if raw.get('align') in ('center', 'right', 'left'):
+        style['align'] = raw['align']
+    for key in ('header_row', 'header_bold', 'full_width'):
+        if key in raw:
+            style[key] = bool(raw[key]) and raw[key] not in ('0', 'false', 'off')
+    return style
+
+
 def replace_placeholders(input_path: str, output_path: str, replacements: dict, remove_manager_sig: bool = False, tables_data: list = None, image_paths: list = None, table_data: list = None, image_sizes: list = None, remove_header_table: bool = False, table_values_align: str = 'right', **kwargs):
     """
     Opens a .docx file, replaces multiple occurrences of keys in `replacements` dict
@@ -751,6 +1007,9 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
     """
     if tables_data is None and table_data is not None:
         tables_data = table_data
+    table_styles = kwargs.get('table_styles') or []
+    if not isinstance(table_styles, list):
+        table_styles = []
 
     # Tables pasted straight into the rich body editor arrive as raw HTML <table>s,
     # which the body HTML parser cannot render. Convert them to {{TABLE_N}} entries
@@ -826,20 +1085,10 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
                     if "وكيل كلية الهندسة" in cell.text:
                         is_vice_dean_doc = True
                         break
-    if is_vice_dean_doc:
-        for s in doc.sections:
-            s.bottom_margin = Pt(65)
-            s.footer_distance = Pt(40)
-            footer_p = s.footer.paragraphs[0] if s.footer.paragraphs else s.footer.add_paragraph()
-            pPr = footer_p._element.get_or_add_pPr()
-            if not pPr.xpath('w:pBdr/w:top'):
-                pBdr = parse_xml(f'<w:pBdr {nsdecls("w")}><w:top w:val="single" w:sz="12" w:space="6" w:color="AD8934"/></w:pBdr>')
-                pPr.append(pBdr)
-            # Indent from the left so the line does not cross into the decorative corner wave graphic on the bottom-left
-            if not pPr.xpath('w:ind'):
-                pPr.append(parse_xml(f'<w:ind {nsdecls("w")} w:left="3400"/>'))
-            else:
-                pPr.xpath('w:ind')[0].set(qn('w:left'), '3400')
+    # Page layout (margins, footer line) only for real Vice Dean letters, never ESSIC
+    is_vice_dean_layout = is_strict_vice_dean_doc(doc, input_path)
+    if is_vice_dean_layout:
+        apply_vice_dean_page_layout(doc)
 
     def _replace_in_p(paragraph):
         full_text = "".join(run.text for run in paragraph.runs)
@@ -1244,6 +1493,7 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
                                             idx = int(table_match.group(1)) - 1
                                             if 0 <= idx < len(tables_data):
                                                 t_data = tables_data[idx]
+                                                t_style = normalize_table_style(table_styles[idx] if idx < len(table_styles) else None)
                                                 if t_data:
                                                     from docx.enum.table import WD_TABLE_ALIGNMENT
                                                     new_table = doc.add_table(rows=len(t_data), cols=len(t_data[0]))
@@ -1259,8 +1509,12 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
                                                     tblPr = new_table._element.xpath('w:tblPr')
                                                     if tblPr:
                                                         tblW = OxmlElement('w:tblW')
-                                                        tblW.set(qn('w:w'), '5000')
-                                                        tblW.set(qn('w:type'), 'pct')
+                                                        if t_style['full_width']:
+                                                            tblW.set(qn('w:w'), '5000')
+                                                            tblW.set(qn('w:type'), 'pct')
+                                                        else:
+                                                            tblW.set(qn('w:w'), '0')
+                                                            tblW.set(qn('w:type'), 'auto')
                                                         tblPr[0].append(tblW)
                                                         
                                                         bidiVisual = OxmlElement('w:bidiVisual')
@@ -1269,23 +1523,28 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
                                                         tblBorders = OxmlElement('w:tblBorders')
                                                         for border_name in ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']:
                                                             border = OxmlElement(f'w:{border_name}')
-                                                            border.set(qn('w:val'), 'single')
-                                                            border.set(qn('w:sz'), '4')
-                                                            border.set(qn('w:space'), '0')
-                                                            border.set(qn('w:color'), '343176')
+                                                            if t_style['border_size'] > 0:
+                                                                border.set(qn('w:val'), 'single')
+                                                                border.set(qn('w:sz'), str(t_style['border_size']))
+                                                                border.set(qn('w:space'), '0')
+                                                                border.set(qn('w:color'), t_style['border_color'])
+                                                            else:
+                                                                border.set(qn('w:val'), 'nil')
                                                             tblBorders.append(border)
                                                         tblPr[0].append(tblBorders)
+
+                                                        caption = OxmlElement('w:tblCaption')
+                                                        caption.set(qn('w:val'), BODY_TABLE_MARKER)
+                                                        tblPr[0].append(caption)
+                                                        _normalize_tblPr(tblPr[0])
 
                                                     for r_idx, row_data in enumerate(t_data):
                                                         for c_idx, cell_value in enumerate(row_data):
                                                             cell = new_table.cell(r_idx, c_idx)
                                                             cell.text = ""
                                                             p = cell.paragraphs[0]
-                                                            p.alignment = WD_PARAGRAPH_ALIGNMENT.CENTER
-                                                            pPr = p._element.get_or_add_pPr()
-                                                            bidi = OxmlElement('w:bidi')
-                                                            bidi.set(qn('w:val'), '1')
-                                                            pPr.append(bidi)
+                                                            # RTL-aware: maps the physical side to Word's mirrored jc values
+                                                            apply_p_dir_and_align(p, 'rtl', t_style['align'])
                                                             
                                                             run = p.add_run(str(cell_value))
                                                             
@@ -1299,12 +1558,15 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
                                                             shd.set(qn('w:val'), 'clear')
                                                             shd.set(qn('w:color'), 'auto')
                                                             
-                                                            if r_idx == 0:
-                                                                shd.set(qn('w:fill'), '343176')
-                                                                run.bold = True
-                                                                run.font.color.rgb = RGBColor(255, 255, 255)
+                                                            if t_style['font_size']:
+                                                                run.font.size = Pt(t_style['font_size'])
+                                                            if r_idx == 0 and t_style['header_row']:
+                                                                shd.set(qn('w:fill'), t_style['header_bg'])
+                                                                run.bold = t_style['header_bold']
+                                                                run.font.color.rgb = RGBColor.from_string(t_style['header_color'])
                                                             else:
-                                                                shd.set(qn('w:fill'), 'F4F6F9')
+                                                                shd.set(qn('w:fill'), t_style['body_bg'])
+                                                                run.font.color.rgb = RGBColor.from_string(t_style['body_color'])
                                                                 
                                                             tcPr.append(shd)
                                                     tbl_xml = new_table._element
@@ -1542,6 +1804,8 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
 
     # Format and align all table cells that contain Arabic text (including static labels)
     for table in doc.tables:
+        if is_body_table(table):
+            continue  # user tables keep the alignment chosen in the table designer
         has_table_ar = False
         for row in table.rows:
             for cell in row.cells:
@@ -1670,6 +1934,8 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
 
     if is_vice_dean_doc:
         clean_vice_dean_tables(doc, table_values_align=table_values_align)
+    if is_vice_dean_layout:
+        polish_vice_dean_letter(doc)
 
     doc.save(output_path)
 
