@@ -628,17 +628,17 @@ def polish_aie_letter(doc):
     paras = doc.paragraphs
     for p in paras:
         if 'Code No' in p.text:
-            # Document code sits at the physical left edge
-            apply_p_dir_and_align(p, 'ltr', 'left')
+            # Physical left edge. RTL + physical 'left' (jc=right with bidi) renders the same in Word and the preview
+            apply_p_dir_and_align(p, 'rtl', 'left')
             break
     first = next((p for p in paras if norm(p.text).startswith('الراسل')), None)
     last = next((p for p in paras if norm(p.text).startswith('الموضوع')), None)
     if first is not None and last is not None:
-        _set_paragraph_border(first, 'top')
-        _set_paragraph_border(last, 'bottom')
+        _set_paragraph_border(first, 'top', space_pt=10)     # air between the line and the text
+        _set_paragraph_border(last, 'bottom', space_pt=10)
     for p in paras:
         if 'عناية' in p.text:
-            p.paragraph_format.space_before = Pt(12)   # room below the bottom line
+            p.paragraph_format.space_before = Pt(18)   # room below the bottom line
             break
 
 
