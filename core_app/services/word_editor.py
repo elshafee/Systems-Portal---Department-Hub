@@ -567,12 +567,70 @@ def _set_paragraph_border(paragraph, side, color=VICE_DEAN_GOLD, size_eighths=12
         pBdr.append(el)
 
 
+def _polish_aie_header(doc):
+    """Logo table: no fill, three logos on one centred line, department name in its own row below."""
+    import copy
+    for t in doc.tables:
+        if is_body_table(t) or len(t.rows) != 1 or len(t.columns) != 3 or '<w:drawing' not in t._element.xml:
+            continue
+        tbl = t._element
+        # 1. Remove the blue fill everywhere in the table
+        for shd in tbl.iter(qn('w:shd')):
+            shd.set(qn('w:val'), 'clear'); shd.set(qn('w:fill'), 'auto'); shd.set(qn('w:color'), 'auto')
+        # 2. Move text-only paragraphs (the department name) out of the logo cells
+        moved = []
+        for c in t.rows[0].cells:
+            for p in list(c.paragraphs):
+                if '<w:drawing' not in p._p.xml and p.text.strip():
+                    moved.append(p._p)
+                    p._p.getparent().remove(p._p)
+            for p in c.paragraphs:
+                apply_p_dir_and_align(p, 'ltr', 'center')
+                p.paragraph_format.space_before = Pt(0)
+                p.paragraph_format.space_after = Pt(0)
+        _fit_table_to_text_width(t, _text_width_dxa(doc), equal_columns=True)
+        if not moved:
+            return
+        # 3. New full-width row with the name, centred under the middle logo
+        tr0 = tbl.findall(qn('w:tr'))[0]
+        tr = copy.deepcopy(tr0)
+        for tc in tr.findall(qn('w:tc'))[1:]:
+            tr.remove(tc)
+        tc = tr.find(qn('w:tc'))
+        for child in list(tc):
+            if child.tag != qn('w:tcPr'):
+                tc.remove(child)
+        tcPr = tc.find(qn('w:tcPr'))
+        tcW = tcPr.find(qn('w:tcW'))
+        tcW.set(qn('w:w'), str(_text_width_dxa(doc)))
+        tcW.addnext(parse_xml(f'<w:gridSpan {nsdecls("w")} w:val="3"/>'))
+        for el in tr.iter(qn('w:trHeight')):
+            el.getparent().remove(el)
+        for p in moved:
+            tc.append(p)
+        tr0.addnext(tr)
+        from docx.text.paragraph import Paragraph
+        for p in moved:
+            para = Paragraph(p, None)
+            apply_p_dir_and_align(para, 'rtl', 'center')
+            para.paragraph_format.space_before = Pt(2)
+            para.paragraph_format.space_after = Pt(0)
+        return
+
+
 def polish_aie_letter(doc):
     """AIE letter: gold lines above and below the sender / recipient / subject block, like the Vice Dean letter."""
     def norm(t):
         return re.sub(r'[\u0640\s\u200e\u200f\u202a-\u202e]', '', t)
 
+    _polish_aie_header(doc)
+
     paras = doc.paragraphs
+    for p in paras:
+        if 'Code No' in p.text:
+            # Document code sits at the physical left edge
+            apply_p_dir_and_align(p, 'ltr', 'left')
+            break
     first = next((p for p in paras if norm(p.text).startswith('الراسل')), None)
     last = next((p for p in paras if norm(p.text).startswith('الموضوع')), None)
     if first is not None and last is not None:
