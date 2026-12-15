@@ -115,6 +115,7 @@ class Document(db.Model):
     manager_is_sender = db.Column(db.Boolean, default=False)
     raw_draft        = db.Column(db.Text, nullable=True)
     generated_body   = db.Column(db.Text, nullable=True)
+    render_options   = db.Column(db.Text, nullable=True)              # JSON: layout choices needed to rebuild the letter
     ai_model         = db.Column(db.String(100), nullable=True)
     sharepoint_url   = db.Column(db.Text, nullable=True)              # direct link to file on OneDrive/SharePoint
     created_at       = db.Column(db.DateTime, default=datetime.utcnow)

@@ -252,6 +252,16 @@
                 </button>
               </form>
               {% endif %}
+              <!-- Internal -> external, once the manager has approved -->
+              {% if doc.is_internal and doc.status == 'approved' and doc.doc_type == 'direct' %}
+              <form method="POST" action="{{ url_for('make_external', doc_id=doc.id) }}" style="display:inline;"
+                onsubmit="return confirm('تحويل الخطاب {{ doc.full_code }} إلى مراسلة خارجية بتوقيع المدير؟\n\nسيُعاد إنشاء الملف من البيانات المحفوظة في النظام، وأي تعديل تم مباشرة في Word Online لن ينتقل.');">
+                <button type="submit" class="action-btn" style="color:#7a4fb5; border-color:#cdb9ea; background:#f6f1fd;"
+                  title="تحويل إلى مراسلة خارجية (Make external)">
+                  <i class="bi bi-box-arrow-up-right"></i>
+                </button>
+              </form>
+              {% endif %}
               <!-- Edit -->
               <a href="{{ url_for('edit', doc_id=doc.id) }}" class="action-btn" title="Edit serial number">
                 <i class="bi bi-pencil"></i>

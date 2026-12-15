@@ -21,6 +21,7 @@ from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls
 from docx.text.paragraph import Paragraph
+from docx.text.run import Run
 
 PLACEHOLDER = "{{CODE_NUMBER}}"
 
@@ -486,6 +487,25 @@ def _fit_table_to_text_width(table, width_dxa, equal_columns=False):
                 tcW.set(qn('w:type'), 'dxa')
 
 
+# Logo sizes of the ESSIC letterhead (EMU) and its logo row height (twentieths of a point)
+ESSIC_WORDMARK_H, ESSIC_SEAL_H, ESSIC_LOGO_ROW_H = 459902, 537210, 943
+
+
+def _match_essic_header(table):
+    """Give a logo table the same logo and row heights as ESSIC, keeping each logo's proportions."""
+    for ext in table._element.xpath('.//wp:inline/wp:extent'):
+        cx, cy = int(ext.get('cx')), int(ext.get('cy'))
+        h = ESSIC_WORDMARK_H if cx > cy * 1.5 else ESSIC_SEAL_H
+        w = round(cx * h / cy)
+        targets = [ext] + ext.getparent().xpath('.//pic:spPr/a:xfrm/a:ext')
+        for el in targets:
+            el.set('cx', str(w))
+            el.set('cy', str(h))
+    for trh in table._element.xpath('./w:tr[1]/w:trPr/w:trHeight'):
+        trh.set(qn('w:val'), str(ESSIC_LOGO_ROW_H))
+        trh.set(qn('w:hRule'), 'atLeast')
+
+
 def polish_vice_dean_letter(doc):
     """Layout and typography fixes for the Vice Dean letter (logos, sender table, fonts, greeting)."""
     width = _text_width_dxa(doc)
@@ -498,6 +518,7 @@ def polish_vice_dean_letter(doc):
         # Logo row: centred on the page, each logo centred in its cell
         if '<w:drawing' in xml and len(t.rows) == 1 and len(t.columns) == 3:
             _fit_table_to_text_width(t, width, equal_columns=True)
+            _match_essic_header(t)
             for c in t.rows[0].cells:
                 for p in c.paragraphs:
                     apply_p_dir_and_align(p, 'ltr', 'center')
@@ -589,6 +610,7 @@ def _polish_aie_header(doc):
                 p.paragraph_format.space_before = Pt(0)
                 p.paragraph_format.space_after = Pt(0)
         _fit_table_to_text_width(t, _text_width_dxa(doc), equal_columns=True)
+        _match_essic_header(t)
         if not moved:
             return
         # 3. New full-width row with the name, centred under the middle logo
@@ -973,6 +995,183 @@ def clean_vice_dean_tables(doc, table_values_align: str = 'right'):
                 break
 
 
+CLOSING_KEYS = ('وتفضلوا بقبول', 'وتفضلوا بقبول فائق الاحترام')
+SIGNATURE_KEYS = ('محمد كمال', 'وكيل كلية', 'رئيس قسم', 'مدير مركز', 'عميد كلية', '{{SENDER}}', 'SENDER}}')
+
+
+def _body_blocks(doc):
+    return [el for el in doc.element.body.iterchildren() if el.tag in (qn('w:p'), qn('w:tbl'))]
+
+
+def _el_text(el):
+    return ''.join(t.text or '' for t in el.iter(qn('w:t')))
+
+
+def remove_closing_line(doc):
+    """Remove the fixed closing line («وتفضلوا بقبول فائق الاحترام والتقدير»)."""
+    for el in _body_blocks(doc):
+        if el.tag == qn('w:p') and any(k in _el_text(el) for k in CLOSING_KEYS):
+            el.getparent().remove(el)
+
+
+def remove_signature_block(doc):
+    """Remove the signature (title + name) that follows the closing line, paragraph or table."""
+    blocks = _body_blocks(doc)
+    start = next((i for i, el in enumerate(blocks) if any(k in _el_text(el) for k in CLOSING_KEYS)), None)
+    if start is None:
+        # no closing line: only look at the last few blocks
+        start = max(0, len(blocks) - 8)
+    for el in blocks[start:]:
+        txt = _el_text(el)
+        if any(k in txt for k in CLOSING_KEYS):
+            continue
+        if any(k in txt for k in SIGNATURE_KEYS) and el.getparent() is not None:
+            el.getparent().remove(el)
+
+
+CLOSING_COLOR = RGBColor(0xB4, 0x87, 0x1A)     # colour of «وتفضلوا بقبول فائق الاحترام والتقدير»
+FIXED_LINE_PT = 14                             # greeting and closing line
+ADDRESSEE_SPACE_PT = 18                        # gap between the sender table and «عناية السيد»
+
+
+def _signature_tables(doc):
+    """The template's signature table(s): two columns, no logos, not the sender table, not a user table."""
+    out = []
+    for t in doc.tables:
+        if is_body_table(t) or len(t.rows) != 1 or len(t.columns) != 2 or '<w:drawing' in t._element.xml:
+            continue
+        out.append(t)
+    return out
+
+
+def _set_bold(run, bold=True):
+    run.font.bold = bold
+    run.font.cs_bold = bold        # Arabic glyphs follow the complex-script flag
+
+
+def set_employee_signature(doc, title='', name=''):
+    """Internal letter: the employee signs in the manager's place, in the same layout
+    (same cell, colour and size): intro line, title, name."""
+    lines = [l for l in ('مقدمه لسيادتكم', title, name) if l]
+    for t in _signature_tables(doc):
+        cell = next((c for r in t.rows for c in r.cells if c.text.strip()), None)
+        if cell is None:
+            continue
+        paras = [p for p in cell.paragraphs if p.text.strip()]
+        model = copy.deepcopy(paras[-1]._p)
+        for p in cell.paragraphs[1:]:
+            p._p.getparent().remove(p._p)
+        first = cell.paragraphs[0]._p
+        for line in lines:
+            new = copy.deepcopy(model)
+            first.addprevious(new)
+            para = Paragraph(new, cell)
+            for r in para.runs[1:]:
+                r._r.getparent().remove(r._r)
+            para.runs[0].text = line
+        first.getparent().remove(first)
+        return
+
+
+def apply_letter_typography(doc, has_fixed_lines=True):
+    """Rules shared by every office, applied last: one font, bold signature, matching greeting and
+    closing lines, and room between the sender table and «عناية السيد»."""
+    # 1. Times New Roman everywhere (body, tables, header and footer)
+    parts = [doc.element.body]
+    for s in doc.sections:
+        for hf in (s.header, s.footer, s.first_page_header, s.first_page_footer,
+                   s.even_page_header, s.even_page_footer):
+            if not hf.is_linked_to_previous:
+                parts.append(hf._element)
+    for part in parts:
+        for r in part.iter(qn('w:r')):
+            _set_run_font(Run(r, None))
+
+    # 2. Signature in bold
+    for t in _signature_tables(doc):
+        for r in t._element.iter(qn('w:r')):
+            _set_bold(Run(r, None))
+
+    if not has_fixed_lines:
+        return          # free-form letter: greeting, addressee and closing line were removed
+
+    # 3. Greeting and closing line: same colour, size and weight
+    paras = doc.paragraphs
+    greeting = next((p for p in paras if 'تحية طيبة' in p.text), None)
+    closing = next((p for p in reversed(paras) if any(k in p.text for k in CLOSING_KEYS)), None)
+    for p in (greeting, closing):
+        if p is None:
+            continue
+        for run in p.runs:
+            _set_run_font(run, size_pt=FIXED_LINE_PT)
+            _set_bold(run)
+            for fill in run._r.xpath('./w:rPr/*[local-name()="textFill"]'):
+                fill.getparent().remove(fill)      # would override the colour below
+            for c in run._r.xpath('./w:rPr/w:color'):
+                c.getparent().remove(c)            # drop theme colour attributes too
+            run.font.color.rgb = CLOSING_COLOR
+
+    # 4. Space above «عناية السيد»
+    for p in paras:
+        if p.text.strip(' \u202a\u202b\u202c').startswith('عناية'):
+            p.paragraph_format.space_before = Pt(ADDRESSEE_SPACE_PT)
+            break
+
+
+def _has_visual(p):
+    """True if a text-less paragraph holds an inserted picture."""
+    x = p._p
+    # Only real pictures (a blip = embedded image). Decorative line shapes in the templates
+    # stay subject to the cleanup, as before.
+    return bool(x.xpath('.//w:drawing[.//*[local-name()="blip"]]'))
+
+_IMG_TAG_RE = re.compile(r'<img\b[^>]*>', re.IGNORECASE)
+_DATA_URL_RE = re.compile(r'src\s*=\s*["\']data:image/(png|jpe?g|gif|bmp|webp);base64,([A-Za-z0-9+/=\s]+)["\']', re.IGNORECASE)
+MAX_IMAGE_WIDTH_IN = 6.0   # never wider than the text area
+
+
+def _css_px(tag, prop):
+    m = re.search(rf'(?:^|[;"\'\s]){prop}\s*:\s*([\d.]+)\s*px', tag, re.IGNORECASE)
+    if not m:
+        m = re.search(rf'\b{prop}\s*=\s*["\']?([\d.]+)', tag, re.IGNORECASE)
+    try:
+        return float(m.group(1)) if m else None
+    except ValueError:
+        return None
+
+
+def extract_inline_images(html_text, image_paths, image_sizes):
+    """Replace every <img src="data:..."> in the body with its own {{IMAGE_N}} paragraph.
+    Size comes from the image's width in the editor (CSS px, 96 per inch); the height follows
+    the picture's real aspect ratio. Returns (new_html, temp_files)."""
+    import base64, tempfile
+    temp_files = []
+
+    def repl(m):
+        tag = m.group(0)
+        d = _DATA_URL_RE.search(tag)
+        if not d:
+            return ''                      # remote/blob images cannot be embedded
+        try:
+            data = base64.b64decode(re.sub(r'\s+', '', d.group(2)))
+        except Exception:
+            return ''
+        ext = 'jpg' if d.group(1).lower().startswith('jp') else d.group(1).lower()
+        fd, path = tempfile.mkstemp(suffix='.' + ext)
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+        temp_files.append(path)
+        w_px = _css_px(tag, 'width')
+        w_in = min(MAX_IMAGE_WIDTH_IN, w_px / 96.0) if w_px else 3.0
+        image_paths.append(path)
+        image_sizes.append({'width': round(w_in, 2), 'height': 0})   # 0 = keep aspect ratio
+        return '</p><p style="text-align: center;">{{IMAGE_%d}}</p><p>' % len(image_paths)
+
+    new_html = _IMG_TAG_RE.sub(repl, html_text)
+    new_html = re.sub(r'<p[^>]*>\s*</p>', '', new_html)
+    return new_html, temp_files
+
+
 def extract_html_tables(html_text: str, start_index: int = 1):
     """
     Pull every top-level <table> out of rich-editor HTML (e.g. pasted from Word,
@@ -1134,6 +1333,34 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
             replacements['{{BODY_TEXT}}'] = new_body
             tables_data.extend(pasted_tables)
 
+    # Images inserted straight into the editor travel inside the body as data: URLs.
+    # Turn each one into an {{IMAGE_N}} placeholder backed by a temp file.
+    inline_image_files = []
+    if body_html and '<img' in body_html.lower():
+        image_paths = list(image_paths or [])
+        image_sizes = list(image_sizes or [])
+        image_sizes += [None] * (len(image_paths) - len(image_sizes))
+        new_body, inline_image_files = extract_inline_images(body_html, image_paths, image_sizes)
+        replacements = dict(replacements)
+        replacements['{{BODY_TEXT}}'] = body_html = new_body
+    try:
+        _replace_placeholders_doc(input_path, output_path, replacements, remove_manager_sig, tables_data,
+                                  image_paths, table_data, image_sizes, remove_header_table,
+                                  table_values_align, **kwargs)
+    finally:
+        for f in inline_image_files:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+
+
+def _replace_placeholders_doc(input_path, output_path, replacements, remove_manager_sig, tables_data,
+                              image_paths, table_data, image_sizes, remove_header_table,
+                              table_values_align, **kwargs):
+    table_styles = kwargs.get('table_styles') or []
+    if not isinstance(table_styles, list):
+        table_styles = []
     doc = Document(input_path)
 
     # Option to remove metadata header table and "عناية" greeting completely
@@ -1161,14 +1388,11 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
             if parent is not None:
                 parent.remove(p._element)
 
-    # Avoid duplicate greeting if body text already starts with greeting
-    body_text_input = replacements.get('{{BODY_TEXT}}', '')
-    if any(k in body_text_input[:100] for k in ['يسعدنا أن نتقدم', 'يسرنا أن نتقدم', 'يطيب لنا']):
-        for p in doc.paragraphs[:10]:
-            if 'يسعدنا أن نتقدم إلى سيادتكم بخالص التحية والتقدير' in p.text:
-                parent = p._element.getparent()
-                if parent is not None:
-                    parent.remove(p._element)
+    # The opening sentence is part of the editable body text in every office, so the copy
+    # printed in the Vice Dean template is always dropped (otherwise it would appear twice).
+    for p in doc.paragraphs[:10]:
+        if 'يسعدنا أن نتقدم إلى سيادتكم بخالص التحية والتقدير' in p.text:
+            p._element.getparent().remove(p._element)
 
     # Clean leading empty paragraphs before/after code number in top header
     for p in list(doc.paragraphs)[:3]:
@@ -1191,6 +1415,15 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
     is_vice_dean_layout = is_strict_vice_dean_doc(doc, input_path)
     if is_vice_dean_layout:
         apply_vice_dean_page_layout(doc)
+
+    # After the template has been identified: the checks above read the manager's title in the signature
+    if kwargs.get('employee_signature') and not kwargs.get('remove_signature'):
+        set_employee_signature(doc, **kwargs['employee_signature'])
+    if kwargs.get('remove_signature'):
+        remove_signature_block(doc)
+    if remove_header_table:
+        # Free-form letter: no fixed closing line either
+        remove_closing_line(doc)
 
     def _replace_in_p(paragraph):
         full_text = "".join(run.text for run in paragraph.runs)
@@ -1713,7 +1946,8 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
                                                         except (ValueError, TypeError):
                                                             w_in = 1.0
                                                         try:
-                                                            h_in = float(image_sizes[idx].get('height') or 1.0)
+                                                            h_raw = image_sizes[idx].get('height')
+                                                            h_in = 0.0 if h_raw in (0, '0', 0.0) else float(h_raw or 1.0)
                                                         except (ValueError, TypeError):
                                                             h_in = 1.0
                                                     
@@ -2012,7 +2246,7 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
                 found_salutation = True
                 continue
             if found_salutation:
-                if not txt:
+                if not txt and not _has_visual(p):
                     empty_paras_to_remove.append(p)
                 else:
                     break
@@ -2021,7 +2255,7 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
 
     # Clean up any remaining stray empty paragraphs in the body to avoid wasting vertical space
     for p in list(doc.paragraphs):
-        if not p.text.strip():
+        if not p.text.strip() and not _has_visual(p):
             parent = p._element.getparent()
             if parent is not None:
                 parent.remove(p._element)
@@ -2040,6 +2274,7 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
         polish_vice_dean_letter(doc)
     elif "aie" in (input_path or "").lower():
         polish_aie_letter(doc)
+    apply_letter_typography(doc, has_fixed_lines=not remove_header_table)
 
     doc.save(output_path)
 
@@ -2072,6 +2307,65 @@ def is_placeholder(val: str) -> bool:
         'none', 'null', 'n/a', 'not specified', 'not mentioned', '-', '--', '...', 'مجهول'
     }
     return norm in placeholders or any(p == norm for p in placeholders)
+
+
+def _paragraph_pictures_html(doc, p):
+    """Embedded pictures of a paragraph as <img src="data:..."> at their size in the document."""
+    import base64
+    out = []
+    for drawing in p._p.xpath('.//w:drawing'):
+        blips = drawing.xpath('.//*[local-name()="blip"]')
+        if not blips:
+            continue
+        rid = blips[0].get(qn('r:embed'))
+        part = doc.part.related_parts.get(rid) if rid else None
+        if part is None or not getattr(part, 'content_type', '').startswith('image/'):
+            continue
+        ctype = part.content_type
+        if ctype not in ('image/png', 'image/jpeg', 'image/gif', 'image/bmp', 'image/webp'):
+            continue                      # e.g. EMF/WMF: browsers cannot show them
+        ext = drawing.xpath('.//*[local-name()="extent"]')
+        width_px = 288
+        if ext and ext[0].get('cx'):
+            width_px = max(24, min(576, round(int(ext[0].get('cx')) / 9525)))
+        data = base64.b64encode(part.blob).decode()
+        out.append(f'<img src="data:{ctype};base64,{data}" style="width: {width_px}px; max-width: 100%;">')
+    return ''.join(out)
+
+
+def _rows_to_html_table(rows):
+    import html as _h
+    out = ['<table border="1" style="border-collapse: collapse; width: 100%;">']
+    for row in rows:
+        out.append('<tr>' + ''.join(f'<td>{_h.escape(v or "")}</td>' for v in row) + '</tr>')
+    out.append('</table>')
+    return ''.join(out)
+
+
+def _emit_following_tables(p, content_tables, out):
+    """Append (once) any content tables that directly follow paragraph p in the document."""
+    nxt = p._p.getnext()
+    while nxt is not None and nxt.tag == qn('w:tbl'):
+        if nxt in content_tables:
+            out.append(content_tables.pop(nxt))
+        nxt = nxt.getnext()
+
+
+def _paragraph_style_css(p):
+    """Physical alignment of a Word paragraph as CSS (bidi: jc=left is the right edge)."""
+    pPr = p._p.pPr
+    jc = pPr.find(qn('w:jc')).get(qn('w:val')) if pPr is not None and pPr.find(qn('w:jc')) is not None else None
+    bidi_el = pPr.find(qn('w:bidi')) if pPr is not None else None
+    rtl = bidi_el is None or bidi_el.get(qn('w:val')) not in ('0', 'false')
+    if jc in ('center',):
+        align = 'center'
+    elif jc in ('both', 'distribute'):
+        align = 'justify'
+    elif jc in ('right', 'end'):
+        align = 'left' if rtl else 'right'
+    else:
+        align = 'right'
+    return f'text-align: {align};'
 
 
 def extract_document_details(file_or_path, user_email: str = None, default_sender: str = ""):
@@ -2107,6 +2401,7 @@ def extract_document_details(file_or_path, user_email: str = None, default_sende
         'full_body_html': ''
     }
     tables_data = []
+    content_tables = {}      # w:tbl element -> HTML, placed back in the body where it stood
 
     # 1. Inspect tables
     for t_idx, table in enumerate(doc.tables):
@@ -2168,6 +2463,7 @@ def extract_document_details(file_or_path, user_email: str = None, default_sende
                     tbl_rows.append(row_vals)
             if tbl_rows:
                 tables_data.append(tbl_rows)
+                content_tables[table._tbl] = _rows_to_html_table(tbl_rows)
 
     # 2. Inspect paragraphs
     body_paragraphs_plain = []
@@ -2177,7 +2473,12 @@ def extract_document_details(file_or_path, user_email: str = None, default_sende
 
     for p in doc.paragraphs:
         txt = clean_bidi(p.text)
+        pics_html = _paragraph_pictures_html(doc, p) if (found_greeting or passed_header) else ''
         if not txt:
+            if pics_html:
+                body_paragraphs_html.append(f'<p style="text-align: center;">{pics_html}</p>')
+            if found_greeting or passed_header:
+                _emit_following_tables(p, content_tables, body_paragraphs_html)
             continue
         clean_line = re.sub(r'[\u0640]', '', txt)
         norm_txt = normalize_label(txt)
@@ -2235,7 +2536,8 @@ def extract_document_details(file_or_path, user_email: str = None, default_sende
             body_paragraphs_plain.append(txt)
             p_runs_html = []
             for run in p.runs:
-                r_txt = clean_bidi(run.text)
+                # keep the run's own spaces: words often sit in separate runs
+                r_txt = re.sub(r'[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]', '', run.text or '')
                 if not r_txt:
                     continue
                 escaped = html.escape(r_txt)
@@ -2258,10 +2560,14 @@ def extract_document_details(file_or_path, user_email: str = None, default_sende
                     run_tag = f'<u>{run_tag}</u>'
                 p_runs_html.append(run_tag)
 
+            p_style = _paragraph_style_css(p)
             if p_runs_html:
-                body_paragraphs_html.append(f'<p dir="rtl" style="text-align: right;">{"".join(p_runs_html)}</p>')
+                body_paragraphs_html.append(f'<p dir="rtl" style="{p_style}">{"".join(p_runs_html)}</p>')
             else:
-                body_paragraphs_html.append(f'<p dir="rtl" style="text-align: right;">{html.escape(txt)}</p>')
+                body_paragraphs_html.append(f'<p dir="rtl" style="{p_style}">{html.escape(txt)}</p>')
+            if pics_html:
+                body_paragraphs_html.append(f'<p style="text-align: center;">{pics_html}</p>')
+            _emit_following_tables(p, content_tables, body_paragraphs_html)
 
     # 3. Clean placeholders from initial extraction
     for k in fields:
@@ -2303,7 +2609,12 @@ def extract_document_details(file_or_path, user_email: str = None, default_sende
         fields['full_body'] = '\n'.join(body_paragraphs_plain)
 
     if not fields['full_body_html'] and body_paragraphs_html:
+        # tables that did not follow a body paragraph go at the end of the body
+        body_paragraphs_html.extend(content_tables.values())
+        content_tables.clear()
         fields['full_body_html'] = ''.join(body_paragraphs_html)
+    if fields['full_body_html'] and not content_tables:
+        tables_data = []     # every table now sits inside the body HTML: no second copy
 
     if fields['full_body'] and not fields['full_body_html']:
         fields['full_body_html'] = ''.join(f'<p dir="rtl" style="text-align: right;">{html.escape(l)}</p>' for l in fields['full_body'].split('\n') if l.strip())

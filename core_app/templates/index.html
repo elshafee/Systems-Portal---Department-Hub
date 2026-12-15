@@ -253,6 +253,14 @@
     .modal {
         z-index: 1060 !important;
     }
+    .form-step-title { display:flex; align-items:center; gap:8px; font-weight:700; color:#0f2744; font-size:15px; margin:6px 0 12px; }
+    .form-step-title span { display:inline-flex; width:24px; height:24px; border-radius:50%; background:#0f2744; color:#fff; font-size:13px; align-items:center; justify-content:center; }
+    details.form-fold { border:1px solid #e2e8f0; border-radius:8px; background:#fbfcfe; padding:0 12px; }
+    details.form-fold > summary { cursor:pointer; padding:10px 0; font-weight:700; color:#0f2744; list-style:none; }
+    details.form-fold > summary::-webkit-details-marker { display:none; }
+    details.form-fold > summary::before { content:'▸'; display:inline-block; margin-left:6px; transition:transform .15s; }
+    details.form-fold[open] > summary::before { transform:rotate(90deg); }
+    details.form-fold[open] { padding-bottom:12px; }
 </style>
 
 <div class="tab-content" id="uploadTabsContent">
@@ -275,24 +283,12 @@
                             <input type="hidden" name="use_preview_file" id="direct_use_preview_file" value="0">
                             <input type="hidden" name="preview_hash" id="direct_preview_hash" value="">
 
-                            <div class="form-group mb-3">
-                                <label class="form-label" style="font-weight:600;color:#0f2744;">عنوان الملف (File
-                                    Title)</label>
-                                <input type="text" class="form-control" name="file_title"
-                                    placeholder="اختياري (Optional)">
+                            <div class="form-step-title"><span>1</span> بيانات الخطاب</div>
+                            <div id="header-removed-note" class="alert alert-light border small py-2 mb-3" style="display:none; text-align:right;">
+                                <i class="bi bi-info-circle text-primary"></i>
+                                قالب حر بدون ترويسة: تم إخفاء جدول البيانات (الراسل / المرسل إليه / الموضوع) وصيغة «عناية السيد».
+                                <button type="button" class="btn btn-sm btn-link p-0 ms-1" onclick="const c=document.getElementById('remove_header_table'); c.checked=false; c.dispatchEvent(new Event('change', {bubbles:true}));">إعادة إظهار البيانات</button>
                             </div>
-
-                            <div class="p-2 mb-3 rounded border" style="background: #f8fafc; border-color: #cbd5e1 !important; text-align: right;">
-                                <div class="form-check m-0 d-flex align-items-center justify-content-between flex-row-reverse" style="padding-right: 0;">
-                                    <input class="form-check-input ms-2" type="checkbox" name="remove_header_table"
-                                        id="remove_header_table" value="1" style="cursor: pointer; width: 1.25em; height: 1.25em;">
-                                    <label class="form-check-label mb-0" for="remove_header_table"
-                                        style="font-weight:700;color:#0f2744; cursor: pointer; font-size: 13.5px; margin-right: 0.5rem;">
-                                        <i class="bi bi-file-earmark-text text-primary me-1"></i> قالب حر بدون ترويسة (إزالة جدول البيانات وصيغة عناية السيد)
-                                    </label>
-                                </div>
-                            </div>
-
                             <div id="header-metadata-section">
                                 <div class="row">
                                     <div class="col-md-6 mb-3">
@@ -309,8 +305,7 @@
                                     <div class="col-md-6 mb-3">
                                         <label class="form-label" style="font-weight:600;color:#0f2744;">الموضوع
                                             (Subject)</label>
-                                        <input type="text" class="form-control" name="subject"
-                                            placeholder="اختياري (Optional)">
+                                        <input type="text" class="form-control" name="subject" required>
                                     </div>
                                     <div class="col-md-6 mb-3">
                                         <label class="form-label" style="font-weight:600;color:#0f2744;">عناية السيد (Holder
@@ -335,47 +330,12 @@
                                     </div>
                                 </div>
 
-                                <div class="form-check mb-2" style="text-align: right; padding-right: 0;">
-                                    <input class="form-check-input float-end ms-2" type="checkbox" name="is_internal"
-                                        id="is_internal" value="1">
-                                    <label class="form-check-label" for="is_internal"
-                                        style="font-weight:600;color:#0f2744; margin-right: 1.5rem;">
-                                        مراسلة داخلية (Internal Correspondence)
-                                    </label>
-                                </div>
-
-                                <div class="form-check mb-3" style="text-align: right; padding-right: 0; display: none;"
-                                    id="manager-sender-group">
-                                    <input class="form-check-input float-end ms-2" type="checkbox" name="manager_is_sender"
-                                        id="manager_is_sender" value="1">
-                                    <label class="form-check-label" for="manager_is_sender"
-                                        style="font-weight:600;color:#0f2744; margin-right: 1.5rem;">
-                                        المدير هو المرسل (Manager is the sender - uses default template signature)
-                                    </label>
-                                </div>
-
-                                <div class="mb-3 p-2 bg-light rounded border" id="table-align-group" style="text-align: right; border-color:#e2e8f0 !important;">
-                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                        <label class="form-label mb-0" style="font-weight:600;color:#0f2744;font-size:12px;">
-                                            <i class="bi bi-text-left me-1 text-primary"></i> محاذاة قيم جدول الترويسة:
-                                        </label>
-                                        <div class="d-flex gap-3 align-items-center">
-                                            <div class="form-check form-check-inline m-0">
-                                                <input class="form-check-input" type="radio" name="table_values_align" id="tbl_align_right" value="right" checked>
-                                                <label class="form-check-label ms-1 small" for="tbl_align_right" style="font-weight:600;">يمين (Right / RTL)</label>
-                                            </div>
-                                            <div class="form-check form-check-inline m-0">
-                                                <input class="form-check-input" type="radio" name="table_values_align" id="tbl_align_left" value="left">
-                                                <label class="form-check-label ms-1 small" for="tbl_align_left" style="font-weight:600;">يسار (Left / LTR)</label>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
                             </div>
 
+                            <div class="form-step-title"><span>2</span> نص الخطاب</div>
                             <div class="form-group mb-3">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label mb-0" style="font-weight:600;color:#0f2744;">نص الخطاب (Body)</label>
+                                    <span></span>
                                     <span class="text-muted small" style="font-size: 11px;"><i class="bi bi-info-circle"></i> شريط أدوات التنسيق (مثل Word)</span>
                                 </div>
 
@@ -502,13 +462,30 @@
 
                                     <!-- Clear formatting -->
                                     <button type="button" class="btn btn-sm btn-outline-secondary ribbon-btn" onclick="execEditorCommand('removeFormat')" onmousedown="saveCurrentSelection()" title="إزالة التنسيق"><i class="bi bi-eraser"></i></button>
+
+                                    <div class="vr mx-1" style="height: 20px;"></div>
+
+                                    <!-- Insert picture at the cursor -->
+                                    <button type="button" class="btn btn-sm btn-outline-primary ribbon-btn" onmousedown="saveCurrentSelection()" onclick="document.getElementById('editorImageInput').click()" title="إدراج صورة (Insert picture)"><i class="bi bi-image"></i> صورة</button>
+                                    <input type="file" id="editorImageInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple style="display:none" form="__none__">
                                 </div>
 
                                 <!-- Rich Editor contenteditable -->
-                                <div id="richBodyEditor" class="form-control rounded-bottom" contenteditable="true" style="min-height: 180px; max-height: 380px; overflow-y: auto; direction: rtl; text-align: right; border-top: none; font-size: 13.5px; line-height: 1.6; background: #fff;" placeholder="اكتب نص الخطاب هنا، يمكنك تنسيق العناوين والقوائم والمحاذاة، واستخدام {{TABLE_1}} أو {{IMAGE_1}}"></div>
+                                <div id="richBodyEditor" class="form-control rounded-bottom" contenteditable="true" style="min-height: 180px; max-height: 380px; overflow-y: auto; direction: rtl; text-align: right; border-top: none; font-size: 13.5px; line-height: 1.6; background: #fff;" placeholder="اكتب نص الخطاب هنا، يمكنك تنسيق العناوين والقوائم والمحاذاة، والصق الصور والجداول مباشرة"></div>
+                                <div id="editorImageBar" class="editor-image-bar" style="display:none;">
+                                    <span class="small fw-bold text-muted ms-1">حجم الصورة:</span>
+                                    <button type="button" class="btn btn-sm btn-light" data-w="144">صغير</button>
+                                    <button type="button" class="btn btn-sm btn-light" data-w="288">متوسط</button>
+                                    <button type="button" class="btn btn-sm btn-light" data-w="432">كبير</button>
+                                    <button type="button" class="btn btn-sm btn-light" data-w="576">عرض الصفحة</button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" data-act="delete" title="حذف الصورة"><i class="bi bi-trash"></i></button>
+                                </div>
+                                <div class="form-text small mt-1"><i class="bi bi-info-circle"></i> الصور: زر «صورة» أو لصق مباشر، واضغط على الصورة لتغيير حجمها.</div>
                                 <textarea class="form-control" name="full_body" id="full_body_hidden" style="display:none;" required></textarea>
                             </div>
 
+                            <details class="form-fold mb-3">
+                                <summary><i class="bi bi-table"></i> منشئ الجداول <small class="text-muted fw-normal">— اختياري، أو الصق الجدول في النص</small></summary>
                             <div class="form-group mb-3">
                                 <div class="d-flex justify-content-between align-items-center mb-2">
                                     <label class="form-label mb-0" style="font-weight:600;color:#0f2744;">إضافة جداول
@@ -570,7 +547,84 @@
                                 </div>
                             </div>
 
-                            <div class="form-group mb-4">
+                            </details>
+
+                            <details class="form-fold mb-3">
+                                <summary><i class="bi bi-sliders"></i> خيارات متقدمة <small class="text-muted fw-normal">— عنوان الملف، بدون ترويسة، مراسلة داخلية</small></summary>
+                            <div class="form-group mb-3">
+                                <label class="form-label" style="font-weight:600;color:#0f2744;">عنوان الملف (File
+                                    Title)</label>
+                                <input type="text" class="form-control" name="file_title"
+                                    placeholder="اختياري (Optional)">
+                            </div>
+
+                            <div class="p-2 mb-3 rounded border" style="background: #f8fafc; border-color: #cbd5e1 !important; text-align: right;">
+                                <div class="form-check m-0 d-flex align-items-center justify-content-between flex-row-reverse" style="padding-right: 0;">
+                                    <input class="form-check-input ms-2" type="checkbox" name="remove_signature" id="remove_signature" value="1" style="cursor: pointer; width: 1.25em; height: 1.25em;">
+                                    <label class="form-check-label mb-0" for="remove_signature" style="font-weight:700;color:#0f2744; cursor: pointer; font-size: 13.5px; margin-right: 0.5rem;">
+                                        <i class="bi bi-pen text-primary me-1"></i> بدون توقيع (إزالة اسم وصفة الموقّع من آخر الخطاب)
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="p-2 mb-3 rounded border" style="background: #f8fafc; border-color: #cbd5e1 !important; text-align: right;">
+                                <div class="form-check m-0 d-flex align-items-center justify-content-between flex-row-reverse" style="padding-right: 0;">
+                                    <input class="form-check-input ms-2" type="checkbox" name="remove_header_table"
+                                        id="remove_header_table" value="1" style="cursor: pointer; width: 1.25em; height: 1.25em;">
+                                    <label class="form-check-label mb-0" for="remove_header_table"
+                                        style="font-weight:700;color:#0f2744; cursor: pointer; font-size: 13.5px; margin-right: 0.5rem;">
+                                        <i class="bi bi-file-earmark-text text-primary me-1"></i> قالب حر بدون ترويسة (إزالة جدول البيانات وصيغة عناية السيد وجملة «وتفضلوا بقبول…»)
+                                    </label>
+                                </div>
+                            </div>
+
+                                <div class="form-check mb-2" style="text-align: right; padding-right: 0;">
+                                    <input class="form-check-input float-end ms-2" type="checkbox" name="is_internal"
+                                        id="is_internal" value="1">
+                                    <label class="form-check-label" for="is_internal"
+                                        style="font-weight:600;color:#0f2744; margin-right: 1.5rem;">
+                                        مراسلة داخلية (Internal Correspondence)
+                                    </label>
+                                </div>
+
+                                <div class="form-check mb-3" style="text-align: right; padding-right: 0; display: none;"
+                                    id="manager-sender-group">
+                                    <input class="form-check-input float-end ms-2" type="checkbox" name="manager_is_sender"
+                                        id="manager_is_sender" value="1">
+                                    <label class="form-check-label" for="manager_is_sender"
+                                        style="font-weight:600;color:#0f2744; margin-right: 1.5rem;">
+                                        المدير هو المرسل (Manager is the sender - uses default template signature)
+                                    </label>
+                                </div>
+
+                                <div class="mb-3" id="signer-name-group" style="display:none; text-align:right;">
+                                    <label class="form-label" for="signer_name" style="font-weight:600;color:#0f2744;">اسم الموقّع (Signer name)</label>
+                                    <input type="text" class="form-control" name="signer_name" id="signer_name"
+                                        placeholder="مثال: المهندس/ أحمد محمد">
+                                    <div class="form-text small">يظهر في التوقيع تحت اسم «المرسل» بنفس شكل توقيع المدير.</div>
+                                </div>
+
+                                <div class="mb-3 p-2 bg-light rounded border" id="table-align-group" style="text-align: right; border-color:#e2e8f0 !important;">
+                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                        <label class="form-label mb-0" style="font-weight:600;color:#0f2744;font-size:12px;">
+                                            <i class="bi bi-text-left me-1 text-primary"></i> محاذاة قيم جدول الترويسة:
+                                        </label>
+                                        <div class="d-flex gap-3 align-items-center">
+                                            <div class="form-check form-check-inline m-0">
+                                                <input class="form-check-input" type="radio" name="table_values_align" id="tbl_align_right" value="right" checked>
+                                                <label class="form-check-label ms-1 small" for="tbl_align_right" style="font-weight:600;">يمين (Right / RTL)</label>
+                                            </div>
+                                            <div class="form-check form-check-inline m-0">
+                                                <input class="form-check-input" type="radio" name="table_values_align" id="tbl_align_left" value="left">
+                                                <label class="form-check-label ms-1 small" for="tbl_align_left" style="font-weight:600;">يسار (Left / LTR)</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </details>
+
+                            <!-- Legacy image rows: replaced by inserting pictures in the editor; kept hidden for old letters using {{ '{' + '{' }}IMAGE_N{{ '}' + '}' }} -->
+                            <div class="form-group mb-4" style="display:none;">
                                 <div class="d-flex justify-content-between align-items-center mb-2">
                                     <label class="form-label mb-0" style="font-weight:600;color:#0f2744;">إضافة صور
                                         (اختياري)</label>
@@ -733,16 +787,17 @@
                     </div>
 
                     <div class="mt-4 d-flex gap-3 align-items-center flex-wrap" style="direction: ltr;">
-                        <button type="button" class="btn btn-secondary" id="upload-preview-btn" disabled
-                            style="border-radius: var(--radius-md); padding: 10px 20px;">
-                            <i class="bi bi-eye"></i> Preview Document
+                        <button type="button" class="btn-primary-custom" id="extract-text-btn" disabled
+                            title="ينقل النص والجداول والصور إلى المحرر لتعديلها ثم إنشاء الخطاب على قالب المكتب">
+                            <i class="bi bi-pencil-square"></i> فتح في المحرر للتعديل (Edit in editor)
                         </button>
-                        <button type="button" class="btn btn-info" id="extract-text-btn" disabled
-                            style="border-radius: var(--radius-md); padding: 10px 20px; color: white;">
-                            <i class="bi bi-file-text"></i> Extract Text & Fill Form
+                        <button type="submit" class="btn btn-outline-secondary" id="submit-btn" disabled
+                            style="border-radius: var(--radius-md); padding: 10px 20px;"
+                            title="يضيف رقم الكود إلى الملف كما هو بدون تعديل">
+                            <i class="bi bi-lightning-charge"></i> ختم الكود على الملف كما هو
                         </button>
-                        <button type="submit" class="btn-primary-custom" id="submit-btn" disabled>
-                            <i class="bi bi-lightning-charge-fill"></i> Generate .docx & Download
+                        <button type="button" class="btn btn-link text-secondary" id="upload-preview-btn" disabled>
+                            <i class="bi bi-eye"></i> معاينة
                         </button>
                         <span style="font-size:13px;color:#6b7a8f;" id="hint-text">Select a file to continue</span>
                     </div>
@@ -881,6 +936,7 @@
 <!-- Bundled locally so the exact preview never depends on a CDN being reachable -->
 <script src="{{ url_for('static', filename='vendor/jszip-3.10.1.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/editor_images.js') }}"></script>
 <script>
     // ── Exact live preview ──────────────────────────────────────────────────
     // Builds the real .docx on the server (same code as the final download) and
@@ -1042,6 +1098,7 @@
         pageCss.textContent = `
             @page { size: A4; margin: 0; }
             html, body { margin: 0; padding: 0; background: #fff; }
+            *, *::before, *::after { box-sizing: border-box; }   /* same box model as the on-page preview */
             * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
             /* Each rendered page is exactly one A4 sheet; anything past its edge is clipped
                so a few pixels of overflow can never spill onto an extra blank page. */
@@ -1054,7 +1111,9 @@
             }
             section.docx:last-of-type { break-after: auto !important; page-break-after: auto !important; }`;
         doc.head.appendChild(pageCss);
-        doc.body.innerHTML = inner.innerHTML;
+        // Copy the live nodes, never innerHTML: the renderer puts each picture in a <div> inside
+        // its <p>, which the HTML parser would split apart (logos lose centring and move down).
+        doc.body.replaceChildren(...Array.from(inner.childNodes).map(n => doc.importNode(n, true)));
         while (doc.body.lastChild && doc.body.lastChild.nodeType === 3) doc.body.lastChild.remove();
         const imgs = Array.from(doc.images);
         Promise.all(imgs.map(img => img.complete ? null : new Promise(r => { img.onload = img.onerror = r; })))
@@ -1196,18 +1255,38 @@
     const senderInput = document.getElementById('sender-input');
     let previousSender = '';
 
+    // The employee's name is needed only when the employee signs (internal, manager not the sender, signature kept)
+    function updateSignerField() {
+        const group = document.getElementById('signer-name-group');
+        const field = document.getElementById('signer_name');
+        const noSignature = document.getElementById('remove_signature');
+        if (!group || !field) return;
+        const needed = internalCheck.checked && !managerCheck.checked && !(noSignature && noSignature.checked);
+        group.style.display = needed ? '' : 'none';
+        field.required = needed;
+    }
+    ['is_internal', 'manager_is_sender', 'remove_signature'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', () => setTimeout(updateSignerField, 0));
+    });
+    // A required field inside a closed "advanced options" box must be visible to be reported
+    document.getElementById('direct-form').addEventListener('invalid', (e) => {
+        const fold = e.target.closest('details');
+        if (fold) fold.open = true;
+    }, true);
+
     if (internalCheck) {
         internalCheck.addEventListener('change', () => {
             if (internalCheck.checked) {
                 managerGroup.style.display = '';
                 previousSender = senderInput.value;
-                senderInput.value = '- {{ SYSTEM_OFFICE_CODE }} Staff';
+                senderInput.value = '{{ CURRENT_OFFICE.name }}';
             } else {
                 managerGroup.style.display = 'none';
                 managerCheck.checked = false;
                 senderInput.disabled = false;
 
-                if (senderInput.value === '- {{ SYSTEM_OFFICE_CODE }} Staff') {
+                if (senderInput.value === '{{ CURRENT_OFFICE.name }}') {
                     senderInput.value = previousSender;
                 }
             }
@@ -1224,7 +1303,7 @@
             } else {
                 // Employee is sender → enable sender field for their signature
                 senderInput.disabled = false;
-                senderInput.value = '- {{ SYSTEM_OFFICE_CODE }} Staff';
+                senderInput.value = '{{ CURRENT_OFFICE.name }}';
                 senderInput.placeholder = 'اسم المرسل وتوقيعه';
             }
         });
@@ -2438,6 +2517,32 @@
         if (typeof scheduleExactPreview === 'function') scheduleExactPreview();
     }
 
+    // The standard opening sentence starts every letter as ordinary, editable text.
+    const OPENING_SENTENCE = {{ opening_sentence|tojson }};
+    const openingParagraph = (editor) => Array.from(editor.children)
+        .find(el => el.textContent.trim() === OPENING_SENTENCE);
+
+    // Free-form letters have no greeting: drop the sentence if it was left unchanged, and bring it back after.
+    let openingWasDropped = false;
+    function toggleOpeningSentence(show) {
+        const editor = document.getElementById('richBodyEditor');
+        if (!editor) return;
+        const existing = openingParagraph(editor);
+        if (!show && existing) { existing.remove(); openingWasDropped = true; }
+        else if (show && openingWasDropped) {
+            openingWasDropped = false;
+            if (!existing) editor.insertAdjacentHTML('afterbegin', OPENING_PARAGRAPH_HTML);
+        } else return;
+        syncEditorToHidden();
+    }
+    const OPENING_PARAGRAPH_HTML = `<p dir="rtl" style="text-align: right;">${OPENING_SENTENCE}</p>`;
+    (function prefillOpening() {
+        const editor = document.getElementById('richBodyEditor');
+        if (!editor || editor.textContent.trim()) return;
+        editor.innerHTML = OPENING_PARAGRAPH_HTML + '<p dir="rtl" style="text-align: right;"><br></p>';
+        syncEditorToHidden();
+    })();
+
     function updateHeaderVisibility() {
         const form = document.getElementById('direct-form');
         if (!form) return;
@@ -2446,7 +2551,10 @@
         const metaSection = document.getElementById('header-metadata-section');
         if (metaSection) {
             metaSection.style.display = isRemoved ? 'none' : 'block';
-            ['recipient', 'holder_name', 'position', 'sender'].forEach(name => {
+            const note = document.getElementById('header-removed-note');
+            if (note) note.style.display = isRemoved ? 'block' : 'none';
+            toggleOpeningSentence(!isRemoved);
+            ['recipient', 'subject', 'holder_name', 'position', 'sender'].forEach(name => {
                 const inp = metaSection.querySelector(`[name="${name}"]`);
                 if (inp) {
                     if (isRemoved) {

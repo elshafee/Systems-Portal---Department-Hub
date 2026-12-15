@@ -1,6 +1,8 @@
 import base64
 import io
+import json
 import os
+import re
 import jwt
 import sys
 from datetime import datetime
@@ -326,8 +328,19 @@ def super_admin_required(f):
 
 db.init_app(app)
 
+def add_missing_columns():
+    """create_all() never alters existing tables: add columns introduced after the first release."""
+    from sqlalchemy import inspect as sa_inspect, text as sa_text
+    existing = {c["name"] for c in sa_inspect(db.engine).get_columns("documents")}
+    if "render_options" not in existing:
+        guard = "IF NOT EXISTS " if db.engine.dialect.name == "postgresql" else ""
+        with db.engine.begin() as conn:
+            conn.execute(sa_text(f"ALTER TABLE documents ADD COLUMN {guard}render_options TEXT"))
+
+
 with app.app_context():
     db.create_all()
+    add_missing_columns()
 
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -554,8 +567,38 @@ def compute_dashboard_form_hash(form_data):
     full_body_clean = full_body.replace("\r", "").replace("\n", "").strip()
 
     file_title = form_data.get("file_title", "").strip()
-    payload = f"{action_type}|{file_title}|{recipient}|{subject}|{holder_name}|{position}|{full_body_clean}|{sender}|{is_internal}|{manager_is_sender}|{tables_clean}"
+    layout = "|".join(form_data.get(k, "") for k in (
+        "remove_header_table", "remove_signature", "table_values_align", "signer_name", "table_styles"))
+    payload = f"{layout}|{action_type}|{file_title}|{recipient}|{subject}|{holder_name}|{position}|{full_body_clean}|{sender}|{is_internal}|{manager_is_sender}|{tables_clean}"
     return hashlib.md5(payload.encode("utf-8")).hexdigest()
+
+
+def letter_fields_from_form(form):
+    return {
+        "recipient": form.get("recipient", ""), "subject": form.get("subject", ""),
+        "holder_name": form.get("holder_name", ""), "position": form.get("position", ""),
+        "sender": form.get("sender", ""), "full_body": form.get("full_body", ""),
+        "is_internal": form.get("is_internal") == "1",
+        "manager_is_sender": form.get("manager_is_sender") == "1",
+    }
+
+
+def letter_fields_from_doc(doc):
+    return {
+        "recipient": doc.recipient, "subject": doc.subject, "holder_name": doc.holder_name,
+        "position": doc.position, "sender": doc.sender, "full_body": doc.generated_body,
+        "is_internal": doc.is_internal, "manager_is_sender": doc.manager_is_sender,
+    }
+
+
+def missing_letter_field(form):
+    """Message for a required field left empty, or None. A free-form letter prints no subject."""
+    if form.get("remove_header_table") != "1" and not form.get("subject", "").strip():
+        return "الموضوع حقل إلزامي (Subject is required)."
+    if (form.get("is_internal") == "1" and form.get("manager_is_sender") != "1"
+            and form.get("remove_signature") != "1" and not form.get("signer_name", "").strip()):
+        return "اكتب اسم الموقّع للمراسلة الداخلية (Signer name is required for internal letters)."
+    return None
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -598,6 +641,10 @@ def index():
             file.save(upload_path)
 
         elif action_type == "direct_template":
+            problem = missing_letter_field(request.form)
+            if problem:
+                flash(problem, "warning")
+                return redirect(url_for("index"))
             file_title = request.form.get("file_title", "Direct Template Report").strip()
             upload_path = os.path.join(BASE_DIR, template_filename)
             original_name = template_filename
@@ -695,64 +742,7 @@ def index():
                         print(f"[Preview Used] Using edited preview file {preview_filename} as final for {full_code}")
 
                 if not used_preview_file:
-                    from services.word_editor import replace_placeholders
-                    from services.ai_generator import normalize_recipient
-                    
-                    recipient = request.form.get("recipient", "")
-                    subject = request.form.get("subject", "")
-                    holder_name = request.form.get("holder_name", "")
-                    position = request.form.get("position", "")
-                    full_body = request.form.get("full_body", "")
-                    sender = request.form.get("sender", "")
-                    is_internal = request.form.get("is_internal") == "1"
-                    manager_is_sender = request.form.get("manager_is_sender") == "1"
-
-                    import re
-                    def remove_office_code(text):
-                        if not text: return ""
-                        for code in ['ESSIC', 'HUEED', 'CSED', 'AIE', 'ENG.CSED']:
-                            text = re.sub(rf'\(\s*{code}\s*\)', '', text, flags=re.IGNORECASE)
-                            text = re.sub(rf'{code}', '', text, flags=re.IGNORECASE)
-                        return text.strip()
-
-                    default_sender = curr_office.get('manager_title', '')
-                    
-                    # Unconditionally remove office text from all text fields
-                    recipient = remove_office_code(recipient)
-                    subject = remove_office_code(subject)
-                    holder_name = remove_office_code(holder_name)
-                    position = remove_office_code(position)
-                    full_body = remove_office_code(full_body)
-                    sender = remove_office_code(sender)
-                    default_sender = remove_office_code(default_sender)
-
-                    remove_header_table = request.form.get("remove_header_table") == "1"
-                    table_values_align = request.form.get("table_values_align", "right").strip().lower()
-                    if table_values_align not in ['left', 'right', 'auto']:
-                        table_values_align = 'right'
-
-                    bidi_prefix = "\u202B" if table_values_align == 'right' else ""
-                    bidi_suffix = "\u202C" if table_values_align == 'right' else ""
-
-                    # Determine sender value for template
-                    sender_value = ""
-                    sender_top = f"{bidi_prefix}{sender}{bidi_suffix}" if sender else f"{bidi_prefix}{default_sender}{bidi_suffix}"
-                    
-                    # If external OR manager is sender -> sender_value stays empty (manager signature kept)
-                    # Only if internal AND NOT manager -> employee signature used
-                    if is_internal and not manager_is_sender and sender:
-                        sender_value = f"\u202Bمقدمه لسيادتكم\n\n\n\n\n{sender}\u202C"
-
-                    # Parse tables_data
-                    import json
-                    raw_tables = request.form.get("tables_data") or request.form.get("table_data") or "[]"
-                    try:
-                        tables_data = json.loads(raw_tables)
-                        if tables_data and isinstance(tables_data, list):
-                            if len(tables_data) > 0 and isinstance(tables_data[0], list) and len(tables_data[0]) > 0 and not isinstance(tables_data[0][0], list):
-                                tables_data = [tables_data]
-                    except Exception:
-                        tables_data = []
+                    from services.letter_builder import build_letter, options_from_form
 
                     # Parse and save uploaded images
                     image_paths = []
@@ -787,22 +777,9 @@ def index():
                             except Exception:
                                 image_sizes.append({"width": 1.0, "height": 1.0})
 
-                    remove_manager = (is_internal and not manager_is_sender)
-                    replace_placeholders(upload_path, generated_path, {
-                        "{{CODE_NUMBER}}": full_code,
-                        "{{SEND_TO}}": (bidi_prefix + normalize_recipient(recipient) + bidi_suffix) if recipient else "",
-                        "{{SUBJECT}}": bidi_prefix + subject + bidi_suffix,
-                        "{{STACK_HOLDER}}": bidi_prefix + holder_name + bidi_suffix,
-                        "{{POSITION}}": bidi_prefix + position + bidi_suffix,
-                        "{{BODY_TEXT}}": bidi_prefix + full_body + bidi_suffix,
-                        "{{SENDER}}": sender_value,
-                        "{{SENDER_TOP}}": sender_top,
-                        "{{ESSIC}}": "",
-                        "{{HUEED}}": "",
-                        "{{CSED}}": "",
-                        "{{AIE}}": "",
-                    }, remove_manager_sig=remove_manager, tables_data=tables_data, table_styles=parse_table_styles(request.form), image_paths=image_paths, image_sizes=image_sizes,
-                    remove_header_table=remove_header_table, table_values_align=table_values_align)
+                    build_letter(upload_path, generated_path, full_code, curr_office,
+                                 letter_fields_from_form(request.form), options_from_form(request.form),
+                                 image_paths=image_paths, image_sizes=image_sizes)
 
                     # Cleanup temp image files
                     for p in temp_image_files:
@@ -896,6 +873,8 @@ def index():
             doc.is_internal = request.form.get("is_internal") == "1"
             doc.manager_is_sender = request.form.get("manager_is_sender") == "1"
             doc.generated_body = request.form.get("full_body", "")
+            from services.letter_builder import options_from_form
+            doc.render_options = json.dumps(options_from_form(request.form), ensure_ascii=False)
 
             # Auto-save contact info
             if doc.recipient:
@@ -948,7 +927,9 @@ def index():
         } for c in contacts
     ]
     
-    return render_template("index.html", preview_code=preview_code, contacts=contacts_data)
+    from services.letter_builder import OPENING_SENTENCE
+    return render_template("index.html", preview_code=preview_code, contacts=contacts_data,
+                           opening_sentence=OPENING_SENTENCE)
 
 
 @app.route("/documents")
@@ -1337,8 +1318,7 @@ def preview_document():
     action_type = request.form.get("action_type")
     
     import tempfile
-    from services.word_editor import replace_placeholder, replace_placeholders
-    from services.ai_generator import normalize_recipient
+    from services.word_editor import replace_placeholder
     from services.onedrive import upload_file_to_share, get_word_online_url
     from flask import jsonify
     from offices import get_current_office
@@ -1387,57 +1367,7 @@ def preview_document():
             if not os.path.exists(upload_path):
                 return jsonify({"success": False, "error": "Template not found"}), 404
                 
-            recipient = request.form.get("recipient", "")
-            subject = request.form.get("subject", "")
-            holder_name = request.form.get("holder_name", "")
-            position = request.form.get("position", "")
-            full_body = request.form.get("full_body", "")
-            sender = request.form.get("sender", "")
-            is_internal = request.form.get("is_internal") == "1"
-            manager_is_sender = request.form.get("manager_is_sender") == "1"
-
-            import re
-            def remove_office_code(text):
-                if not text: return ""
-                for code in ['ESSIC', 'HUEED', 'CSED', 'AIE', 'ENG.CSED']:
-                    text = re.sub(rf'\(\s*{code}\s*\)', '', text, flags=re.IGNORECASE)
-                    text = re.sub(rf'{code}', '', text, flags=re.IGNORECASE)
-                return text.strip()
-
-            default_sender = curr_office.get('manager_title', '')
-            
-            # Unconditionally remove office text from all text fields
-            recipient = remove_office_code(recipient)
-            subject = remove_office_code(subject)
-            holder_name = remove_office_code(holder_name)
-            position = remove_office_code(position)
-            full_body = remove_office_code(full_body)
-            sender = remove_office_code(sender)
-            default_sender = remove_office_code(default_sender)
-
-            remove_header_table = request.form.get("remove_header_table") == "1"
-            table_values_align = request.form.get("table_values_align", "right").strip().lower()
-            if table_values_align not in ['left', 'right', 'auto']:
-                table_values_align = 'right'
-
-            bidi_prefix = "\u202B" if table_values_align == 'right' else ""
-            bidi_suffix = "\u202C" if table_values_align == 'right' else ""
-
-            sender_value = ""
-            sender_top = f"{bidi_prefix}{sender}{bidi_suffix}" if sender else f"{bidi_prefix}{default_sender}{bidi_suffix}"
-            if is_internal and not manager_is_sender and sender:
-                sender_value = f"\u202Bمقدمه لسيادتكم\n\n\n\n\n{sender}\u202C"
-
-            # Parse tables_data for preview
-            import json
-            raw_tables = request.form.get("tables_data") or request.form.get("table_data") or "[]"
-            try:
-                tables_data = json.loads(raw_tables)
-                if tables_data and isinstance(tables_data, list):
-                    if len(tables_data) > 0 and isinstance(tables_data[0], list) and len(tables_data[0]) > 0 and not isinstance(tables_data[0][0], list):
-                        tables_data = [tables_data]
-            except Exception:
-                tables_data = []
+            from services.letter_builder import build_letter, options_from_form
 
             # Parse and save uploaded images for preview
             image_paths = []
@@ -1472,21 +1402,9 @@ def preview_document():
                     except Exception:
                         image_sizes.append({"width": 1.0, "height": 1.0})
 
-            replace_placeholders(upload_path, temp_docx_path, {
-                "{{CODE_NUMBER}}": full_code,
-                "{{SEND_TO}}": (bidi_prefix + normalize_recipient(recipient) + bidi_suffix) if recipient else "",
-                "{{SUBJECT}}": bidi_prefix + subject + bidi_suffix,
-                "{{STACK_HOLDER}}": bidi_prefix + holder_name + bidi_suffix,
-                "{{POSITION}}": bidi_prefix + position + bidi_suffix,
-                "{{BODY_TEXT}}": bidi_prefix + full_body + bidi_suffix,
-                "{{SENDER}}": sender_value,
-                "{{SENDER_TOP}}": sender_top,
-                "{{ESSIC}}": "",
-                "{{HUEED}}": "",
-                "{{CSED}}": "",
-                "{{AIE}}": "",
-            }, remove_manager_sig=(is_internal and not manager_is_sender), tables_data=tables_data, table_styles=parse_table_styles(request.form), image_paths=image_paths, image_sizes=image_sizes,
-            remove_header_table=remove_header_table, table_values_align=table_values_align)
+            build_letter(upload_path, temp_docx_path, full_code, curr_office,
+                         letter_fields_from_form(request.form), options_from_form(request.form),
+                         image_paths=image_paths, image_sizes=image_sizes)
 
             # Cleanup temp image files used for preview
             for p in temp_image_files:
@@ -1639,7 +1557,15 @@ def edit(doc_id):
     from offices import get_office_by_code
     office_cfg = get_office_by_code(doc_office)
 
+    from services.letter_builder import build_letter, load_options, options_from_form, with_opening
+    is_letter = doc.doc_type in ("direct", "letter", "request")
+    saved_options = load_options(doc)
+
     if request.method == "POST":
+        problem = missing_letter_field(request.form) if is_letter else None
+        if problem:
+            flash(problem, "warning")
+            return redirect(url_for("edit", doc_id=doc_id))
         try:
             new_serial = int(request.form["serial_number"])
             if new_serial < 1:
@@ -1711,38 +1637,8 @@ def edit(doc_id):
             is_template_based = doc.doc_type in ["direct", "letter", "request"] or bool(doc.generated_body)
             
             if is_template_based:
-                from services.word_editor import replace_placeholders
-                from services.ai_generator import normalize_recipient
-                import re
-
-                def remove_office_code(text):
-                    if not text: return ""
-                    for code in ['ESSIC', 'HUEED', 'CSED', 'AIE', 'ENG.CSED']:
-                        text = re.sub(rf'\(\s*{code}\s*\)', '', text, flags=re.IGNORECASE)
-                        text = re.sub(rf'{code}', '', text, flags=re.IGNORECASE)
-                    return text.strip()
-
-                default_sender = office_cfg.get('manager_title', '')
-                doc.recipient = remove_office_code(doc.recipient)
-                doc.subject = remove_office_code(doc.subject)
-                doc.holder_name = remove_office_code(doc.holder_name)
-                doc.position = remove_office_code(doc.position)
-                doc.sender = remove_office_code(doc.sender)
-                body_to_use = remove_office_code(doc.generated_body or "")
-                default_sender = remove_office_code(default_sender)
-
-                remove_header_table = request.form.get("remove_header_table") == "1"
-                table_values_align = request.form.get("table_values_align", "right").strip().lower()
-                if table_values_align not in ['left', 'right', 'auto']:
-                    table_values_align = 'right'
-
-                bidi_prefix = "\u202B" if table_values_align == 'right' else ""
-                bidi_suffix = "\u202C" if table_values_align == 'right' else ""
-
-                sender_value = ""
-                sender_top = f"{bidi_prefix}{doc.sender}{bidi_suffix}" if doc.sender else f"{bidi_prefix}{default_sender}{bidi_suffix}"
-                if doc.is_internal and not doc.manager_is_sender and doc.sender:
-                    sender_value = f"\u202Bمقدمه لسيادتكم\n\n\n\n\n{doc.sender}\u202C"
+                options = options_from_form(request.form, stored=saved_options)
+                doc.render_options = json.dumps(options, ensure_ascii=False)
 
                 if doc.doc_type in ["direct", "letter", "request"]:
                     tmpl_path = os.path.join(BASE_DIR, fallback_template)
@@ -1751,21 +1647,8 @@ def edit(doc_id):
                 else:
                     tmpl_path = upload_path
 
-                replace_placeholders(tmpl_path, new_generated_path, {
-                    "{{CODE_NUMBER}}": new_full_code,
-                    "{{SEND_TO}}": (bidi_prefix + normalize_recipient(doc.recipient) + bidi_suffix) if doc.recipient else "",
-                    "{{SUBJECT}}": bidi_prefix + doc.subject + bidi_suffix,
-                    "{{STACK_HOLDER}}": bidi_prefix + (doc.holder_name or "") + bidi_suffix,
-                    "{{POSITION}}": bidi_prefix + (doc.position or "") + bidi_suffix,
-                    "{{BODY_TEXT}}": body_to_use or "",
-                    "{{SENDER}}": sender_value,
-                    "{{SENDER_TOP}}": sender_top,
-                    "{{ESSIC}}": "",
-                    "{{HUEED}}": "",
-                    "{{CSED}}": "",
-                    "{{AIE}}": "",
-                }, remove_manager_sig=(doc.is_internal and not doc.manager_is_sender),
-                remove_header_table=remove_header_table, table_values_align=table_values_align)
+                build_letter(tmpl_path, new_generated_path, new_full_code, office_cfg,
+                             letter_fields_from_doc(doc), options)
             else:
                 from services.word_editor import replace_placeholder, update_code_in_docx
                 replace_placeholder(upload_path, new_generated_path, new_full_code)
@@ -1859,7 +1742,11 @@ def edit(doc_id):
             except Exception as e:
                 logger.warning(f"Could not extract details for edit: {e}")
 
-    return render_template("edit.html", doc=doc)
+    body = doc.generated_body or ""
+    if is_letter and saved_options is None and doc_office == "CSED":
+        # Older Vice Dean letters took the opening sentence from the template; it now lives in the text
+        body = with_opening(body)
+    return render_template("edit.html", doc=doc, is_letter=is_letter, letter_body=body, options=saved_options or {})
 
 
 @app.route("/delete/<int:doc_id>", methods=["POST"])
@@ -1974,6 +1861,72 @@ def approve(doc_id):
         flash(f"Document {doc.full_code} approved.", "success")
 
     db.session.commit()
+    return redirect(url_for("documents"))
+
+
+@app.route("/make_external/<int:doc_id>", methods=["POST"])
+@login_required
+def make_external(doc_id):
+    """Turn an approved internal letter into an external one: same code and text, manager's signature."""
+    doc = Document.query.get_or_404(doc_id)
+    if not user_can_access_office(doc.office_code):
+        flash("You do not have permission to modify this document.", "danger")
+        return redirect(url_for("documents"))
+    if not doc.is_internal or doc.doc_type != "direct":
+        flash("هذا المستند ليس مراسلة داخلية.", "warning")
+        return redirect(url_for("documents"))
+    if doc.status != "approved":
+        flash("لا يمكن التحويل إلى خطاب خارجي قبل اعتماد المدير.", "warning")
+        return redirect(url_for("documents"))
+
+    from offices import get_office_by_code
+    from services.letter_builder import build_letter, load_options, with_opening
+    office_cfg = get_office_by_code(doc.office_code)
+    options = load_options(doc)
+    body = doc.generated_body or ""
+    if options is None:
+        options = {}
+        if re.search(r"\{\{(TABLE|IMAGE)_\d+\}\}", body):
+            flash("هذا الخطاب قديم ويحتوي على جدول أو صورة غير محفوظة في النظام. افتحه من «تعديل» وأضفها إلى النص، ثم احفظ وحوّله.", "warning")
+            return redirect(url_for("documents"))
+        if doc.office_code == "CSED":
+            body = with_opening(body)
+
+    fields = letter_fields_from_doc(doc)
+    fields.update(full_body=body, sender="", is_internal=False, manager_is_sender=False)
+    options = {**options, "remove_signature": False, "internal_sender": doc.sender or ""}
+
+    name = doc.generated_filename or f"{doc.full_code.replace(' ', '_')}.docx"
+    path = os.path.join(GENERATED_FOLDER, name)
+    new_path = os.path.join(GENERATED_FOLDER, f"external_{doc.id}_{name}")
+    try:
+        build_letter(os.path.join(BASE_DIR, office_cfg["template"]), new_path, doc.full_code, office_cfg, fields, options)
+        os.replace(new_path, path)          # the old file stays untouched unless the new one is complete
+    except Exception:
+        logger.exception("Could not convert document %s to external", doc.id)
+        flash("تعذر تحويل الخطاب إلى خارجي، ولم يتغير شيء.", "danger")
+        return redirect(url_for("documents"))
+
+    from services.pdf_converter import convert_docx_to_pdf
+    pdf_name = name.rsplit(".", 1)[0] + ".pdf"
+    pdf_path = os.path.join(GENERATED_FOLDER, pdf_name)
+    doc.generated_filename = name
+    doc.generated_pdf_filename = pdf_name if convert_docx_to_pdf(path, pdf_path) else None
+    doc.is_internal = False
+    doc.manager_is_sender = False
+    doc.sender = office_cfg.get("manager_title", "")
+    doc.generated_body = body
+    doc.render_options = json.dumps(options, ensure_ascii=False)
+    db.session.commit()
+
+    if os.environ.get("ONEDRIVE_SHARE_URL"):
+        from services.onedrive import upload_file_to_share
+        import services.onedrive as od
+        if not upload_file_to_share(path, name, office_code=doc.office_code):
+            flash(f"تنبيه المزامنة مع OneDrive: {od.LAST_ERROR}", "warning")
+        elif doc.generated_pdf_filename:
+            upload_file_to_share(pdf_path, pdf_name, office_code=doc.office_code)
+    flash(f"تم تحويل الخطاب <strong>{doc.full_code}</strong> إلى مراسلة خارجية بتوقيع المدير.", "success")
     return redirect(url_for("documents"))
 
 
@@ -2139,8 +2092,8 @@ def edit_user(email):
 # static content, so those are never re-embedded into {{BODY_TEXT}}.
 
 from services.ai_generator import (generate_arabic_text, build_full_document_text,
-                                     get_available_models, normalize_recipient)
-from services.word_editor import replace_placeholders
+                                     get_available_models)
+from services.letter_builder import build_letter, options_from_form, with_opening
 
 
 @app.route("/ai/new")
@@ -2197,7 +2150,7 @@ def ai_generate():
     if result.get("warning"):
         flash(result["warning"], "warning")
 
-    full_body = build_full_document_text(generated_body=result["text"])
+    full_body = with_opening(build_full_document_text(generated_body=result["text"]))
 
     return render_template("ai_step3.html", doc_type=doc_type, sender=sender, recipient=recipient, subject=subject,
                            holder_name=holder_name, position=position, raw_draft=raw_draft,
@@ -2217,13 +2170,6 @@ def ai_finalize():
     raw_draft = request.form.get("raw_draft", "")
     full_body = request.form.get("full_body", "")
     model = request.form.get("model")
-
-    table_data_str = request.form.get("table_data", "[]")
-    import json
-    try:
-        table_data = json.loads(table_data_str)
-    except:
-        table_data = []
 
     image_paths = []
     images = request.files.getlist("images")
@@ -2256,41 +2202,13 @@ def ai_finalize():
     gen_name = f"{stem}__{code.replace(' ', '_')}.docx"
     gen_path = os.path.join(GENERATED_FOLDER, gen_name)
 
-    import re
-    def remove_office_code(text):
-        if not text: return ""
-        for c in ['ESSIC', 'HUEED', 'CSED', 'AIE', 'ENG.CSED']:
-            text = re.sub(rf'\(\s*{c}\s*\)', '', text, flags=re.IGNORECASE)
-            text = re.sub(rf'{c}', '', text, flags=re.IGNORECASE)
-        return text.strip()
-
-    default_sender = curr_office.get('manager_title', '')
-    
-    # Unconditionally remove office text from all text fields
-    recipient = remove_office_code(recipient)
-    subject = remove_office_code(subject)
-    holder_name = remove_office_code(holder_name)
-    position = remove_office_code(position)
-    full_body = remove_office_code(full_body)
-    sender = remove_office_code(sender)
-    default_sender = remove_office_code(default_sender)
-
-    sender_top = f"\u202B{sender}\u202C" if sender else f"\u202B{default_sender}\u202C"
+    options = options_from_form(request.form)
 
     try:
-        replace_placeholders(upload_path, gen_path, {
-            "{{CODE_NUMBER}}": code,
-            "{{SEND_TO}}": "\u202B" + normalize_recipient(recipient) + "\u202C" if recipient else "",
-            "{{SUBJECT}}": "\u202B" + subject + "\u202C",
-            "{{STACK_HOLDER}}": "\u202B" + holder_name + "\u202C",
-            "{{POSITION}}": "\u202B" + position + "\u202C",
-            "{{BODY_TEXT}}": "\u202B" + full_body + "\u202C",
-            "{{SENDER}}": "", # Manager signature kept
-            "{{SENDER_TOP}}": sender_top,
-            "{{ESSIC}}": "",
-            "{{HUEED}}": "",
-            "{{AIE}}": "",
-        }, table_data=table_data, image_paths=image_paths)
+        build_letter(upload_path, gen_path, code, curr_office, {
+            "recipient": recipient, "subject": subject, "holder_name": holder_name, "position": position,
+            "sender": sender, "full_body": full_body,       # external letter: the manager signs
+        }, options, image_paths=image_paths)
         
         from services.pdf_converter import convert_docx_to_pdf
         gen_pdf_name = gen_name.replace(".docx", ".pdf")
@@ -2310,7 +2228,7 @@ def ai_finalize():
     doc = Document(serial_number=serial, full_code=code, month=now.month, year=now.year, doc_type=doc_type,
         sender=sender, recipient=recipient, subject=subject, holder_name=holder_name, position=position, raw_draft=raw_draft, generated_body=full_body,
         filename=original_name, generated_filename=gen_name, generated_pdf_filename=gen_pdf_name, ai_model=model, username=user_name, email=user_email,
-        status=status, office_code=office_code)
+        status=status, office_code=office_code, render_options=json.dumps(options, ensure_ascii=False))
     
     # Auto-save contact info
     if recipient:
@@ -2360,7 +2278,7 @@ def api_ai_regenerate():
                                   recipient=data.get("recipient", ""), subject=data.get("subject", ""),
                                   raw_draft=data.get("raw_draft", ""), user_email=user_email)
     if result["success"]:
-        full_body = build_full_document_text(generated_body=result["text"])
+        full_body = with_opening(build_full_document_text(generated_body=result["text"]))
         return jsonify({"success": True, "body": result["text"], "full_body": full_body,
                         "warning": result.get("warning")})
     return jsonify({"success": False, "error": result["error"]})
