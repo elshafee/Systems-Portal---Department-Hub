@@ -1267,6 +1267,14 @@ DEFAULT_TABLE_STYLE = {
 }
 
 
+# "Design" choices of a table inserted in the letter editor (no entry = the default navy header)
+EDITOR_TABLE_DESIGNS = {
+    'gold': {'header_bg': 'AD8934', 'border_color': 'AD8934', 'body_bg': 'FFFFFF'},
+    'plain': {'header_bg': 'FFFFFF', 'header_color': '000000', 'body_bg': 'FFFFFF', 'border_color': '000000'},
+    'clear': {'header_bg': 'FFFFFF', 'header_color': '000000', 'body_bg': 'FFFFFF', 'border_size': 0, 'header_bold': False},
+}
+
+
 def normalize_table_style(raw) -> dict:
     """Validate one table-design dict from the form; unknown/invalid values fall back to defaults."""
     style = dict(DEFAULT_TABLE_STYLE)
@@ -1331,6 +1339,14 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
         if pasted_tables:
             replacements = dict(replacements)
             replacements['{{BODY_TEXT}}'] = new_body
+            # Design chosen in the editor; tables from the table builder keep their own
+            designs = re.findall(r'<table\b[^>]*>', body_html, flags=re.IGNORECASE)
+            first = len(tables_data)
+            table_styles = (table_styles + [None] * first)[:first]
+            for tag in designs[:len(pasted_tables)]:
+                m = re.search(r'data-design="(\w+)"', tag)
+                table_styles.append(EDITOR_TABLE_DESIGNS.get(m.group(1)) if m else None)
+            kwargs['table_styles'] = table_styles
             tables_data.extend(pasted_tables)
 
     # Images inserted straight into the editor travel inside the body as data: URLs.
@@ -1424,6 +1440,11 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
     if remove_header_table:
         # Free-form letter: no fixed closing line either
         remove_closing_line(doc)
+
+    kept_paragraphs = []      # blank lines, lines and page breaks the user added on purpose
+
+    def _is_kept(p):
+        return any(p._p is el for el in kept_paragraphs)
 
     def _replace_in_p(paragraph):
         full_text = "".join(run.text for run in paragraph.runs)
@@ -1527,6 +1548,17 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                             return 'darkYellow'
                         return None
                     
+                    def parse_block_style(style):
+                        """Line spacing and indent set with the toolbar (unitless line-height, margins in px)."""
+                        out = {}
+                        m = re.search(r'line-height: ([\d.]+)\s*(?:;|$)', style)
+                        if m and 0.8 <= float(m.group(1)) <= 4:
+                            out['line_spacing'] = float(m.group(1))
+                        m = re.search(r'margin-(?:right|left|inline-start): ([\d.]+)px', style)
+                        if m:
+                            out['indent_px'] = min(300.0, float(m.group(1)))
+                        return out
+
                     class DocxHTMLParser(HTMLParser):
                         def __init__(self):
                             super().__init__()
@@ -1540,12 +1572,19 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                             self.list_stack = []
                             self.ol_counter_stack = []
                             
-                            self.base_format = {'bold': False, 'italic': False, 'underline': False, 'color': None, 'highlight': None}
+                            self.base_format = {'bold': False, 'italic': False, 'underline': False, 'strike': False, 'vert': None,
+                                                'size': None, 'color': None, 'highlight': None}
                             self.format_stack = [self.base_format.copy()]
                             self.tag_stack = []
                             self.in_li = False
                             self.pending_li_prefix = None
                             self.pending_li_fmt = None
+                            self.block_styles = [{}]      # line spacing / indent of the open blocks
+
+                        def _add_special(self, kind):
+                            """blank line, horizontal line or page break"""
+                            self.paragraphs.append({'kind': kind, 'runs': [], 'alignment': self.current_align,
+                                                    'direction': self.current_dir, **self.block_styles[-1]})
 
                         def _flush_paragraph(self):
                             runs_to_flush = [r for r in self.current_runs if r.get('text')]
@@ -1555,19 +1594,20 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                                     has_arabic = bool(re.search(r'[\u0600-\u06FF]', p_text))
                                     final_dir = 'rtl' if has_arabic else self.current_dir
                                     final_align = self.current_align
-                                    if has_arabic and final_align not in ('center', 'both', 'justify'):
-                                        final_align = 'right'
                                     self.paragraphs.append({
                                         'runs': runs_to_flush,
                                         'alignment': final_align,
                                         'direction': final_dir,
-                                        'heading_level': self.current_heading
+                                        'heading_level': self.current_heading,
+                                        **self.block_styles[-1]
                                     })
+                                elif '\xa0' in p_text and not self.in_li:
+                                    self._add_special('blank')      # <p>&nbsp;</p>
                             self.current_runs = []
 
                         def handle_starttag(self, tag, attrs):
                             attrs_dict = dict(attrs)
-                            style = attrs_dict.get('style', '').lower()
+                            style = re.sub(r'\s*:\s*', ': ', (attrs_dict.get('style') or '').lower())
                             align_attr = attrs_dict.get('align', '').lower()
                             dir_attr = attrs_dict.get('dir', '').lower()
 
@@ -1587,10 +1627,24 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                             elif 'direction: rtl' in style or dir_attr == 'rtl':
                                 new_dir = 'rtl'
 
+                            # Void tags never go on the format stack: nothing would take them off again
                             if tag == 'br':
                                 if not self.in_li:
-                                    self._flush_paragraph()
-                            elif tag in ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div']:
+                                    if any(r['text'].strip() for r in self.current_runs):
+                                        self._flush_paragraph()
+                                    else:
+                                        self.current_runs = []
+                                        self._add_special('blank')
+                                return
+                            if tag == 'hr':
+                                self._flush_paragraph()
+                                is_break = 'page-break' in (attrs_dict.get('class') or '')
+                                self._add_special('page_break' if is_break else 'line')
+                                return
+                            if tag in ('img', 'input', 'meta', 'link', 'col', 'wbr'):
+                                return
+
+                            if tag in ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div']:
                                 if not self.in_li:
                                     self._flush_paragraph()
                                 parent_dir = self.dir_stack[-1] if self.dir_stack else 'rtl'
@@ -1606,6 +1660,7 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
 
                                 self.dir_stack.append(self.current_dir)
                                 self.align_stack.append(self.current_align)
+                                self.block_styles.append({**self.block_styles[-1], **parse_block_style(style)})
 
                                 if tag == 'h1':
                                     self.current_heading = 1
@@ -1624,6 +1679,7 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                             elif tag == 'li':
                                 self._flush_paragraph()
                                 self.in_li = True
+                                self.block_styles.append({**self.block_styles[-1], **parse_block_style(style)})
                                 parent_dir = self.dir_stack[-1] if self.dir_stack else 'rtl'
                                 parent_align = self.align_stack[-1] if self.align_stack else 'right'
                                 self.current_dir = new_dir if new_dir else parent_dir
@@ -1639,12 +1695,27 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                                 self.pending_li_fmt = self.format_stack[-1].copy()
 
                             overrides = {}
-                            if tag in ['strong', 'b'] or 'font-weight: bold' in style or 'font-weight: 700' in style:
+                            weight = re.search(r'font-weight: (\w+)', style)
+                            if weight:
+                                overrides['bold'] = weight.group(1) in ('bold', 'bolder', '600', '700', '800', '900')
+                            elif tag in ['strong', 'b']:
                                 overrides['bold'] = True
                             if tag in ['em', 'i'] or 'font-style: italic' in style:
                                 overrides['italic'] = True
-                            if tag in ['u'] or 'text-decoration: underline' in style:
+                            # browsers write either text-decoration or text-decoration-line
+                            decoration = ' '.join(re.findall(r'text-decoration(?:-line)?: ([^;]+)', style))
+                            if tag in ['u', 'ins'] or 'underline' in decoration:
                                 overrides['underline'] = True
+                            if tag in ['s', 'strike', 'del'] or 'line-through' in decoration:
+                                overrides['strike'] = True
+                            if tag == 'sup' or 'vertical-align: super' in style:
+                                overrides['vert'] = 'superscript'
+                            elif tag == 'sub' or 'vertical-align: sub' in style:
+                                overrides['vert'] = 'subscript'
+                            # The toolbar writes sizes in points; px sizes are only the browser's own noise
+                            size = re.search(r'font-size: ([\d.]+)pt', style)
+                            if size and 6 <= float(size.group(1)) <= 72:
+                                overrides['size'] = round(float(size.group(1)) * 2) / 2
 
                             color_val = None
                             if 'color:' in style:
@@ -1695,9 +1766,13 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                                 if len(self.align_stack) > 1:
                                     self.align_stack.pop()
                                     self.current_align = self.align_stack[-1]
+                                if len(self.block_styles) > 1:
+                                    self.block_styles.pop()
                             elif tag == 'li':
                                 self._flush_paragraph()
                                 self.in_li = False
+                                if len(self.block_styles) > 1:
+                                    self.block_styles.pop()
                                 self.pending_li_prefix = None
                                 self.current_heading = 0
                             elif tag in ['ul', 'ol']:
@@ -1706,9 +1781,6 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                                     self.list_stack.pop()
                                 if self.ol_counter_stack:
                                     self.ol_counter_stack.pop()
-                            elif tag == 'br':
-                                if not self.in_li:
-                                    self._flush_paragraph()
 
                         def handle_data(self, data):
                             text = data.replace('\r', '')
@@ -1722,14 +1794,7 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                                     if idx > 0:
                                         self._flush_paragraph()
                                     if line:
-                                        self.current_runs.append({
-                                            'text': line,
-                                            'bold': fmt['bold'],
-                                            'italic': fmt['italic'],
-                                            'underline': fmt['underline'],
-                                            'color': fmt['color'],
-                                            'highlight': fmt['highlight']
-                                        })
+                                        self.current_runs.append({**fmt, 'text': line})
                             else:
                                 if self.in_li and self.pending_li_prefix and text.strip():
                                     prefix = self.pending_li_prefix
@@ -1741,17 +1806,11 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                                         'italic': False,
                                         'underline': False,
                                         'color': pfmt.get('color'),
-                                        'highlight': None
+                                        'highlight': None,
+                                        'size': pfmt.get('size')
                                     })
                                 if text.strip() or len(self.current_runs) > 0:
-                                    self.current_runs.append({
-                                        'text': text,
-                                        'bold': fmt['bold'],
-                                        'italic': fmt['italic'],
-                                        'underline': fmt['underline'],
-                                        'color': fmt['color'],
-                                        'highlight': fmt['highlight']
-                                    })
+                                    self.current_runs.append({**fmt, 'text': text})
 
                     clean_full_text = full_text.replace('\u202b', '').replace('\u202a', '').replace('\u202c', '').strip()
                         
@@ -1760,8 +1819,10 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                     parser._flush_paragraph()
                     
                     parsed_paragraphs = parser.paragraphs
-                    total_body_words = len(clean_full_text.split())
-                    is_dense_body = len(parsed_paragraphs) > 4 or total_body_words > 140
+                    while parsed_paragraphs and parsed_paragraphs[-1].get('kind') == 'blank':
+                        parsed_paragraphs.pop()           # the editor always ends with an empty line
+                    total_body_words = len(re.sub(r'<[^>]+>', ' ', clean_full_text).split())
+                    is_dense_body = sum(1 for q in parsed_paragraphs if not q.get('kind')) > 4 or total_body_words > 140
                     body_sz = '25' if is_dense_body else '28'  # 12.5 pt vs 14 pt
                     body_pt = Pt(12.5) if is_dense_body else Pt(14)
                     
@@ -1777,7 +1838,7 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                     current_p = paragraph
                     
                     for p_data in parsed_paragraphs:
-                        if current_p.runs and any(r.text for r in current_p.runs):
+                        if (current_p.runs and any(r.text for r in current_p.runs)) or _is_kept(current_p):
                             new_p_element = OxmlElement('w:p')
                             current_p._element.addnext(new_p_element)
                             current_p = Paragraph(new_p_element, current_p._parent)
@@ -1812,7 +1873,32 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
 
                         # Set paragraph properties in strict OpenXML schema order:
                         apply_p_dir_and_align(current_p, p_dir, p_align)
-                        
+                        if p_data.get('line_spacing'):
+                            fmt.line_spacing = p_data['line_spacing']
+                        if p_data.get('indent_px'):
+                            # w:start is the leading edge: the right side of an Arabic paragraph
+                            ind = OxmlElement('w:ind')
+                            ind.set(qn('w:left'), str(round(p_data['indent_px'] * 15)))     # px -> twips
+                            current_p._p.get_or_add_pPr().insert_element_before(ind, 'w:jc', 'w:rPr', 'w:sectPr')
+
+                        kind = p_data.get('kind')
+                        if kind:
+                            kept_paragraphs.append(current_p._p)
+                            if kind == 'page_break':
+                                fmt.space_after = Pt(0)
+                                run = current_p.add_run()
+                                run.add_break(WD_BREAK.PAGE)
+                                _set_run_font(run, size_pt=1)
+                                fmt.line_spacing = Pt(1)
+                            elif kind == 'line':
+                                fmt.space_after = Pt(6)
+                                fmt.line_spacing = Pt(8)
+                                _set_paragraph_border(current_p, 'bottom', color='7F7F7F', size_eighths=6, space_pt=1)
+                            else:
+                                mark = parse_xml(f'<w:rPr {nsdecls("w")}><w:sz w:val="{body_sz}"/><w:szCs w:val="{body_sz}"/></w:rPr>')
+                                current_p._p.get_or_add_pPr().insert_element_before(mark, 'w:sectPr')
+                            continue
+
                         for run_info in p_data.get('runs', []):
                             text_part = run_info['text']
                             pieces = re.split(r"(\{\{TABLE_\d+\}\}|\{\{IMAGE_\d+\}\})", text_part)
@@ -2033,15 +2119,23 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                                             rPr.remove(child)
                                     rPr.append(parse_xml(f'<w:sz {nsdecls("w")} w:val="{body_sz}"/>'))
                                     rPr.append(parse_xml(f'<w:szCs {nsdecls("w")} w:val="{body_sz}"/>'))
-                                    if run_info.get('bold'):
-                                        run.bold = True
-                                    if run_info.get('italic'):
-                                        run.italic = True
-                                    if run_info.get('underline'):
-                                        run.underline = True
                                     if run_info.get('color'):
                                         r, g, b = run_info['color']
                                         run.font.color.rgb = RGBColor(r, g, b)
+
+                                # Arabic text only follows the complex-script variants (bCs, iCs, szCs)
+                                if heading_level or run_info.get('bold'):
+                                    _set_bold(run)
+                                if run_info.get('italic'):
+                                    run.italic = run.font.cs_italic = True
+                                if run_info.get('underline'):
+                                    run.underline = True
+                                if run_info.get('strike'):
+                                    run.font.strike = True
+                                if run_info.get('vert'):
+                                    setattr(run.font, run_info['vert'], True)
+                                if run_info.get('size'):
+                                    _set_run_font(run, size_pt=run_info['size'])
 
                                 if run_info.get('highlight'):
                                     rPr = run._element.get_or_add_rPr()
@@ -2225,7 +2319,9 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
             # Also ensure the preceding paragraph stays anchored with salutation so body does not detach
             if idx > 0:
                 p_prev = doc_paras[idx - 1]
-                if not p_prev.text.strip():
+                if _is_kept(p_prev):
+                    pass
+                elif not p_prev.text.strip():
                     parent = p_prev._element.getparent()
                     if parent is not None:
                         parent.remove(p_prev._element)
@@ -2246,7 +2342,7 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                 found_salutation = True
                 continue
             if found_salutation:
-                if not txt and not _has_visual(p):
+                if not txt and not _has_visual(p) and not _is_kept(p):
                     empty_paras_to_remove.append(p)
                 else:
                     break
@@ -2255,7 +2351,7 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
 
     # Clean up any remaining stray empty paragraphs in the body to avoid wasting vertical space
     for p in list(doc.paragraphs):
-        if not p.text.strip() and not _has_visual(p):
+        if not p.text.strip() and not _has_visual(p) and not _is_kept(p):
             parent = p._element.getparent()
             if parent is not None:
                 parent.remove(p._element)
@@ -2475,6 +2571,11 @@ def extract_document_details(file_or_path, user_email: str = None, default_sende
         txt = clean_bidi(p.text)
         pics_html = _paragraph_pictures_html(doc, p) if (found_greeting or passed_header) else ''
         if not txt:
+            if found_greeting or passed_header:
+                if p._p.xpath('.//w:br[@w:type="page"]'):
+                    body_paragraphs_html.append('<hr class="page-break">')
+                elif p._p.xpath('./w:pPr/w:pBdr/w:bottom'):
+                    body_paragraphs_html.append('<hr>')
             if pics_html:
                 body_paragraphs_html.append(f'<p style="text-align: center;">{pics_html}</p>')
             if found_greeting or passed_header:

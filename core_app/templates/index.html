@@ -945,7 +945,7 @@
 <!-- Bundled locally so the exact preview never depends on a CDN being reachable -->
 <script src="{{ url_for('static', filename='vendor/jszip-3.10.1.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/editor_images.js') }}"></script>
+<script src="{{ url_for('static', filename='js/editor_images.js') }}?v=2"></script>
 <script>
     // ── Exact live preview ──────────────────────────────────────────────────
     // Builds the real .docx on the server (same code as the final download) and
@@ -2245,6 +2245,7 @@
                 editor.innerHTML = content.split('\n').map(l => `<p dir="rtl" style="text-align: right;">${l || '<br>'}</p>`).join('');
             } else {
                 editor.innerHTML = content;
+                if (window.embedPastedImages) embedPastedImages();   // shrink big pictures
             }
         }
         syncLivePreview();

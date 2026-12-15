@@ -14,6 +14,7 @@
     // Pictures live in the body itself as data: URLs, so they are saved with the letter,
     // survive edits, and the server turns them into real Word pictures (width from the editor).
     const EDITOR_IMG_MAX_PX = 1400;   // downscale big photos before embedding
+    const EDITOR_IMG_MAX_CHARS = 600000; // per picture: the hosting refuses requests above 4.5 MB
     const EDITOR_IMG_DEFAULT_W = 288; // 3 inches at 96 dpi
     const EDITOR_IMG_MAX_W = 576;     // ~ text width of the letter
 
@@ -25,14 +26,20 @@
                 const img = new Image();
                 img.onerror = reject;
                 img.onload = () => {
-                    const scale = Math.min(1, EDITOR_IMG_MAX_PX / Math.max(img.width, img.height));
-                    const c = document.createElement('canvas');
-                    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-                    const ctx = c.getContext('2d');
-                    const keepPng = file.type === 'image/png' || file.type === 'image/gif';
-                    if (!keepPng) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
-                    ctx.drawImage(img, 0, 0, c.width, c.height);
-                    resolve({ url: keepPng ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.88), w: c.width });
+                    const draw = (maxPx, type) => {
+                        const scale = Math.min(1, maxPx / Math.max(img.width, img.height));
+                        const c = document.createElement('canvas');
+                        c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+                        const ctx = c.getContext('2d');
+                        if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+                        ctx.drawImage(img, 0, 0, c.width, c.height);
+                        return c.toDataURL(type, 0.85);
+                    };
+                    // PNG keeps logos and stamps sharp and transparent; big photos become JPEG (on white).
+                    let url = file.type === 'image/jpeg' ? '' : draw(EDITOR_IMG_MAX_PX, 'image/png');
+                    for (let px = EDITOR_IMG_MAX_PX; (!url || url.length > EDITOR_IMG_MAX_CHARS) && px >= 500; px -= 300)
+                        url = draw(px, 'image/jpeg');
+                    resolve({ url, w: img.width });
                 };
                 img.src = reader.result;
             };
@@ -75,6 +82,10 @@
             if (src.startsWith('data:image/')) {
                 if (!img.style.width) img.style.width = Math.min(EDITOR_IMG_MAX_W, img.naturalWidth || EDITOR_IMG_DEFAULT_W) + 'px';
                 img.style.maxWidth = '100%';
+                if (src.length > EDITOR_IMG_MAX_CHARS) {
+                    fetch(src).then(r => r.blob()).then(fileToEmbeddedDataUrl)
+                        .then(d => { img.src = d.url; editorChanged(); }).catch(() => {});
+                }
                 return;
             }
             if (src.startsWith('blob:')) {

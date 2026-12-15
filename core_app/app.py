@@ -91,6 +91,15 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 app.config["GENERATED_FOLDER"] = GENERATED_FOLDER
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # 20 MB limit
+# Pictures travel inside the letter's text field; Werkzeug's default of 500 KB per form refuses most photos.
+app.request_class.max_form_memory_size = app.config["MAX_CONTENT_LENGTH"]
+
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return ('<meta charset="utf-8"><div dir="rtl" style="font:18px sans-serif;margin:15vh auto;max-width:560px">'
+            'حجم الصور أو الملفات أكبر من المسموح. ارجع للخلف وصغّر الصور أو احذف بعضها ثم أعد المحاولة.<br><br>'
+            '<a href="javascript:history.back()">رجوع</a></div>'), 413
 
 # Ensure folders exist
 RESPONSES_FOLDER = os.path.join(DATA_DIR, "uploads", "responses")
