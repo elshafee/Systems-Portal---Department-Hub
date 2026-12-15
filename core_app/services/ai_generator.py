@@ -271,36 +271,8 @@ def get_system_prompt(doc_type: str, num_tables: int = 0, num_images: int = 0) -
     return REQUEST_SYSTEM.format(attachment_instruction=attachment_instruction)
 
 
-def generate_arabic_text(
-    doc_type: str,
-    sender: str,
-    recipient: str,
-    subject: str,
-    raw_draft: str,
-    user_email: str = "",
-    num_tables: int = 0,
-    num_images: int = 0,
-) -> dict:
-    """
-    Generate formal Arabic letter/request body text using cloud AI providers.
-    Tries Gemini → Groq → DeepSeek, failing over on rate-limit errors.
-    """
-    system_prompt = get_system_prompt(doc_type, num_tables, num_images)
-    type_label = "خطاب رسمي" if doc_type == "letter" else "طلب رسمي"
-    recipient_ar = normalize_recipient(recipient)
-
-    user_message = f"""قم بصياغة {type_label} رسمي بناءً على المعلومات التالية:
-
-المرسل: {sender}
-المرسل إليه: {recipient_ar}
-الموضوع: {subject}
-
-المسودة / الفكرة الرئيسية:
-{raw_draft}
-
-اكتب {type_label} بشكل مباشر ومختصر وفقاً للتعليمات.
-تذكر وضع النص النهائي بين <text> و </text> ولا تكتب أي كلمة أخرى خارجها."""
-
+def run_providers(system_prompt: str, user_message: str, user_email: str = "") -> dict:
+    """Ask the user's configured providers in order (Gemini, Groq, DeepSeek) until one answers."""
     # Load user API keys
     keys = get_user_keys(user_email) if user_email else {}
 
@@ -343,6 +315,39 @@ def generate_arabic_text(
         "success": False,
         "error": f"فشل الاتصال بجميع مزودي الذكاء الاصطناعي. آخر خطأ: {last_error}",
     }
+
+
+def generate_arabic_text(
+    doc_type: str,
+    sender: str,
+    recipient: str,
+    subject: str,
+    raw_draft: str,
+    user_email: str = "",
+    num_tables: int = 0,
+    num_images: int = 0,
+) -> dict:
+    """
+    Generate formal Arabic letter/request body text using cloud AI providers.
+    Tries Gemini → Groq → DeepSeek, failing over on rate-limit errors.
+    """
+    system_prompt = get_system_prompt(doc_type, num_tables, num_images)
+    type_label = "خطاب رسمي" if doc_type == "letter" else "طلب رسمي"
+    recipient_ar = normalize_recipient(recipient)
+
+    user_message = f"""قم بصياغة {type_label} رسمي بناءً على المعلومات التالية:
+
+المرسل: {sender}
+المرسل إليه: {recipient_ar}
+الموضوع: {subject}
+
+المسودة / الفكرة الرئيسية:
+{raw_draft}
+
+اكتب {type_label} بشكل مباشر ومختصر وفقاً للتعليمات.
+تذكر وضع النص النهائي بين <text> و </text> ولا تكتب أي كلمة أخرى خارجها."""
+
+    return run_providers(system_prompt, user_message, user_email)
 
 
 def extract_document_fields(raw_text: str, user_email: str = "") -> dict:

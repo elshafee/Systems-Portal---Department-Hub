@@ -13,14 +13,17 @@ OPENING_SENTENCE = "يسعدنا أن نتقدم إلى سيادتكم بخال�
 OPENING_HTML = f'<p dir="rtl" style="text-align: right;">{OPENING_SENTENCE}</p>'
 
 _OFFICE_CODES = ("ENG.CSED", "ESSIC", "HUEED", "CSED", "AIE")
-_DATA_URL = re.compile(r'(data:image/[a-z+.-]+;base64,[A-Za-z0-9+/=\s]+)', re.IGNORECASE)
+# Never edited: embedded pictures, and full letter numbers quoted in the text ("0031 ESSIC 05-2026")
+_PROTECTED = re.compile(
+    r'(data:image/[a-z+.-]+;base64,[A-Za-z0-9+/=\s]+'
+    r'|(?:No\.\s*)?\d+\s+(?:ENG\.CSED|ESSIC|HUEED|CSED|AIE)\s+\d{1,2}-(?:\d{1,2}-)?\d{4})', re.IGNORECASE)
 
 
 def strip_office_codes(text):
-    """Remove office abbreviations from text, never touching embedded picture data."""
+    """Remove office abbreviations from text, never touching pictures or quoted letter numbers."""
     if not text:
         return ""
-    parts = _DATA_URL.split(text)          # odd items are the pictures themselves
+    parts = _PROTECTED.split(text)         # odd items are the protected pieces
     for i in range(0, len(parts), 2):
         for code in _OFFICE_CODES:
             code = re.escape(code)
@@ -62,7 +65,7 @@ def options_from_form(form, stored=None):
             tables = [tables]
     styles = _json_list(form.get("table_styles")) if "table_styles" in form else stored.get("table_styles", [])
     align = (form.get("table_values_align") or "right").strip().lower()
-    return {
+    options = {
         "remove_header_table": form.get("remove_header_table") == "1",
         "remove_signature": form.get("remove_signature") == "1",
         "table_values_align": align if align in ("left", "right", "auto") else "right",
@@ -70,6 +73,9 @@ def options_from_form(form, stored=None):
         "tables_data": tables,
         "table_styles": styles,
     }
+    if stored.get("cover_for"):
+        options["cover_for"] = stored["cover_for"]      # the letter this one forwards
+    return options
 
 
 def load_options(doc):

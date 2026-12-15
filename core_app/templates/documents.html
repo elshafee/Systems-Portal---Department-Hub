@@ -135,6 +135,9 @@
               <i class="bi bi-hash" style="font-size:11px;"></i>
               Code No {{ doc.full_code }}
             </span>
+            {% if cover_for.get(doc.id) %}
+            <div style="font-size:11px;color:#8a6a12;margin-top:3px;" title="Cover letter"><i class="bi bi-envelope-paper"></i> خطاب تغطية لـ {{ cover_for[doc.id].code }}</div>
+            {% endif %}
             {% if doc.office_code %}
             <span class="badge ms-1" style="font-size:10px; font-weight:700; background:{% if doc.office_code == 'ESSIC' %}#2e8de4{% elif doc.office_code in ['CSED', 'HUEED'] %}#198754{% elif doc.office_code == 'AIE' %}#0dcaf0{% else %}#64748b{% endif %}; color:#fff;">{{ 'ENG.CSED' if doc.office_code in ['CSED', 'HUEED'] else doc.office_code }}</span>
             {% endif %}
@@ -261,6 +264,13 @@
                   <i class="bi bi-box-arrow-up-right"></i>
                 </button>
               </form>
+              {% endif %}
+              <!-- AI cover letter to the dean / president -->
+              {% if doc.doc_type != 'reserved' and (doc.status == 'approved' or is_admin) %}
+              <a href="{{ url_for('cover_letter', doc_id=doc.id) }}" class="action-btn" style="color:#8a6a12; border-color:#e6d3a0; background:#fdf8ea;"
+                title="إنشاء خطاب تغطية بالذكاء الاصطناعي (AI cover letter)">
+                <i class="bi bi-envelope-paper"></i>
+              </a>
               {% endif %}
               <!-- Edit -->
               <a href="{{ url_for('edit', doc_id=doc.id) }}" class="action-btn" title="Edit serial number">

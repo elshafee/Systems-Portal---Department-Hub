@@ -601,6 +601,28 @@ def missing_letter_field(form):
     return None
 
 
+def render_new_letter(office_code, prefill=None):
+    """The new-document page. `prefill` loads a draft (fields, body) into the letter editor."""
+    # Build preview code for the current moment
+    now_preview = datetime.now()
+    next_serial = get_next_serial(now_preview.month, now_preview.year, office_code=office_code)
+    preview_code = build_full_code(next_serial, now_preview.month, now_preview.year, office_code=office_code)
+    
+    contacts = Contact.query.filter((Contact.office_code == office_code) | (Contact.office_code == None)).all()
+    contacts_data = [
+        {
+            "name": c.name,
+            "type": c.type,
+            "holder_name": c.holder_name,
+            "position": c.position
+        } for c in contacts
+    ]
+    
+    from services.letter_builder import OPENING_SENTENCE
+    return render_template("index.html", preview_code=preview_code, contacts=contacts_data,
+                           opening_sentence=OPENING_SENTENCE, prefill=prefill)
+
+
 @app.route("/", methods=["GET", "POST"])
 @login_required
 def index():
@@ -874,7 +896,11 @@ def index():
             doc.manager_is_sender = request.form.get("manager_is_sender") == "1"
             doc.generated_body = request.form.get("full_body", "")
             from services.letter_builder import options_from_form
-            doc.render_options = json.dumps(options_from_form(request.form), ensure_ascii=False)
+            options = options_from_form(request.form)
+            source = db.session.get(Document, request.form.get("cover_for", type=int) or 0)
+            if source and user_can_access_office(source.office_code):
+                options["cover_for"] = {"id": source.id, "code": source.full_code}
+            doc.render_options = json.dumps(options, ensure_ascii=False)
 
             # Auto-save contact info
             if doc.recipient:
@@ -912,24 +938,7 @@ def index():
             return redirect(url_for("documents", auto_download=doc.id))
         return redirect(url_for("documents"))
 
-    # Build preview code for the current moment
-    now_preview = datetime.now()
-    next_serial = get_next_serial(now_preview.month, now_preview.year, office_code=office_code)
-    preview_code = build_full_code(next_serial, now_preview.month, now_preview.year, office_code=office_code)
-    
-    contacts = Contact.query.filter((Contact.office_code == office_code) | (Contact.office_code == None)).all()
-    contacts_data = [
-        {
-            "name": c.name,
-            "type": c.type,
-            "holder_name": c.holder_name,
-            "position": c.position
-        } for c in contacts
-    ]
-    
-    from services.letter_builder import OPENING_SENTENCE
-    return render_template("index.html", preview_code=preview_code, contacts=contacts_data,
-                           opening_sentence=OPENING_SENTENCE)
+    return render_new_letter(office_code)
 
 
 @app.route("/documents")
@@ -965,9 +974,13 @@ def documents():
         query = query.filter(Document.office_code.in_(effective_allowed))
 
     all_docs = query.order_by(Document.created_at.desc()).all()
+    from services.letter_builder import load_options
+    cover_for = {d.id: o["cover_for"] for d in all_docs if d.render_options
+                 for o in [load_options(d) or {}] if o.get("cover_for")}
     return render_template(
         "documents.html",
         documents=all_docs,
+        cover_for=cover_for,
         now=datetime.now(),
         is_admin=is_admin,
         is_super_admin=is_super,
@@ -1862,6 +1875,86 @@ def approve(doc_id):
 
     db.session.commit()
     return redirect(url_for("documents"))
+
+
+def suggest_addressee(office_code, wanted, excluded):
+    """Most recent saved recipient whose position matches, e.g. the dean: (holder_name, position)."""
+    for c in Contact.query.filter(Contact.type == "recipient", Contact.holder_name.isnot(None)).filter(
+            (Contact.office_code == office_code) | (Contact.office_code == None)).order_by(Contact.id.desc()):
+        position = c.position or ""
+        if c.holder_name.strip() and wanted in position and not any(x in position for x in excluded):
+            return c.holder_name, position
+    return "", ""
+
+
+@app.route("/cover_letter/<int:doc_id>", methods=["GET", "POST"])
+@login_required
+def cover_letter(doc_id):
+    """Draft, with AI, the manager's cover letter that forwards an existing letter to a higher authority."""
+    from offices import OFFICE_CONFIGS, get_office_by_code, set_current_office
+    from services.letter_builder import strip_office_codes
+    doc = Document.query.get_or_404(doc_id)
+    if not user_can_access_office(doc.office_code):
+        flash("You do not have permission to open this document.", "danger")
+        return redirect(url_for("documents"))
+    if doc.doc_type == "reserved":
+        flash("هذا رقم محجوز ولا يحتوي على خطاب.", "warning")
+        return redirect(url_for("documents"))
+    if doc.status != "approved" and not is_current_user_admin():
+        flash("يمكن إنشاء خطاب التغطية بعد اعتماد المدير للخطاب الأصلي.", "warning")
+        return redirect(url_for("documents"))
+
+    own_office = get_office_by_code(doc.office_code)["code"]
+    offices = [c for c in OFFICE_CONFIGS.values() if user_can_access_office(c["code"])]
+    form = {
+        "office": own_office, "recipient": "", "holder_name": "", "position": "", "notes": "",
+        "subject": doc.subject or doc.file_title or "",
+    }
+
+    if request.method == "POST":
+        form = {k: request.form.get(k, "").strip() for k in form}
+        if form["office"] not in {c["code"] for c in offices}:
+            flash("اختر الصفة التي يُرسل بها الخطاب.", "warning")
+        elif not all(form[k] for k in ("recipient", "holder_name", "position", "subject")):
+            flash("يرجى ملء جميع الحقول المطلوبة.", "warning")
+        else:
+            from services.cover_letter import draft_cover_letter, source_text
+            from services.onedrive import download_file_from_share
+            office_cfg = get_office_by_code(form["office"])
+            signer = strip_office_codes(office_cfg.get("manager_title", ""))
+            fetch = (lambda name, path: download_file_from_share(name, path, office_code=doc.office_code)) \
+                if os.environ.get("ONEDRIVE_SHARE_URL") else None
+            try:
+                text = source_text(doc, {"generated": GENERATED_FOLDER}, fetch)
+            except Exception:
+                logger.exception("Could not read document %s for a cover letter", doc.id)
+                text = ""
+            if not text:
+                flash("تعذر قراءة نص الخطاب الأصلي، لذلك لا يمكن تلخيصه.", "danger")
+            else:
+                result = draft_cover_letter(doc, text, form["recipient"], form["position"], form["subject"],
+                                            signer, form["notes"], session["user"]["email"])
+                if result["success"]:
+                    set_current_office(form["office"])
+                    return render_new_letter(form["office"], prefill={
+                        "file_title": f"خطاب تغطية - {form['subject']}",
+                        "recipient": form["recipient"], "holder_name": form["holder_name"],
+                        "position": form["position"], "subject": form["subject"], "sender": signer,
+                        "body": result["html"], "cover_for": doc.id, "source_code": doc.full_code,
+                        "model": result["model"],
+                    })
+                flash(f"خطأ في توليد خطاب التغطية: {result['error']}", "danger")
+
+    dean = suggest_addressee(own_office, "عميد", ("وكيل", "نائب"))
+    president = suggest_addressee(own_office, "رئيس", ("نائب", "قسم", "مجلس"))
+    presets = [
+        {"label": "عميد الكلية", "recipient": "مكتب السيد الأستاذ الدكتور/ عميد كلية الهندسة",
+         "holder_name": dean[0], "position": dean[1] or "عميد كلية الهندسة"},
+        {"label": "رئيس الجامعة", "recipient": "مكتب السيد الأستاذ الدكتور/ رئيس الجامعة",
+         "holder_name": president[0], "position": president[1] or "رئيس جامعة حورس"},
+        {"label": "جهة أخرى", "recipient": "", "holder_name": "", "position": ""},
+    ]
+    return render_template("cover_letter.html", doc=doc, form=form, offices=offices, presets=presets)
 
 
 @app.route("/make_external/<int:doc_id>", methods=["POST"])

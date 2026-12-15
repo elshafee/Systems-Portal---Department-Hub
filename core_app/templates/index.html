@@ -277,11 +277,20 @@
                         </div>
                     </div>
                     <div class="card-body-custom">
-                        <form method="POST" id="direct-form" enctype="multipart/form-data"
+                        <form method="POST" action="{{ url_for('index') }}" id="direct-form" enctype="multipart/form-data"
                             style="direction: rtl; text-align: right;">
                             <input type="hidden" name="action_type" value="direct_template">
                             <input type="hidden" name="use_preview_file" id="direct_use_preview_file" value="0">
                             <input type="hidden" name="preview_hash" id="direct_preview_hash" value="">
+                            {% if prefill %}
+                            <input type="hidden" name="cover_for" value="{{ prefill.cover_for }}">
+                            <div class="alert alert-warning py-2 mb-3" dir="rtl" style="text-align:right; font-size:13.5px;">
+                                <i class="bi bi-envelope-paper"></i>
+                                مسودة <strong>خطاب تغطية</strong> للخطاب <strong dir="ltr">{{ prefill.source_code }}</strong> كتبها الذكاء الاصطناعي ({{ prefill.model }}).
+                                راجع النص وعدّله قبل الإصدار؛ لم يُحجز رقم بعد.
+                                <a href="{{ url_for('cover_letter', doc_id=prefill.cover_for) }}">إعادة الصياغة</a>
+                            </div>
+                            {% endif %}
 
                             <div class="form-step-title"><span>1</span> بيانات الخطاب</div>
                             <div id="header-removed-note" class="alert alert-light border small py-2 mb-3" style="display:none; text-align:right;">
@@ -2536,6 +2545,16 @@
         syncEditorToHidden();
     }
     const OPENING_PARAGRAPH_HTML = `<p dir="rtl" style="text-align: right;">${OPENING_SENTENCE}</p>`;
+    // A draft prepared by the server (AI cover letter)
+    const PREFILL = {{ (prefill or none)|tojson }};
+    if (PREFILL) {
+        ['file_title', 'recipient', 'holder_name', 'position', 'subject', 'sender'].forEach(name => {
+            const field = document.querySelector(`#direct-form [name="${name}"]`);
+            if (field) field.value = PREFILL[name] || '';
+        });
+        document.getElementById('richBodyEditor').innerHTML = PREFILL.body;
+        syncEditorToHidden();
+    }
     (function prefillOpening() {
         const editor = document.getElementById('richBodyEditor');
         if (!editor || editor.textContent.trim()) return;
