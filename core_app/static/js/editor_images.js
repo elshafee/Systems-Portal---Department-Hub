@@ -2,7 +2,6 @@
 (function () {
     const css = document.createElement('style');
     css.textContent = `
-        .editor-image-bar { display:flex; gap:4px; align-items:center; flex-wrap:wrap; background:#f1f5f9; border:1px solid #dee2e6; border-top:none; padding:4px 6px; border-radius:0 0 6px 6px; }
         #richBodyEditor img { cursor:pointer; height:auto; }
         #richBodyEditor img.img-selected { outline:3px solid #2563eb; outline-offset:2px; }`;
     document.head.appendChild(css);

@@ -166,100 +166,7 @@
             <label class="form-label" style="font-weight:700;color:#0f2744;font-size:14px; margin-bottom: 8px;">
               <i class="bi bi-textarea-t text-primary me-1"></i> نص المستند (Body Text)
             </label>
-            <div style="font-size:12px;color:#6b7a8f;margin-bottom:10px;">
-              يمكنك كتابة وتعديل النص مع ضبط الاتجاه (RTL / LTR) والمحاذاة والتنسيق كاملاً:
-            </div>
-
-            <!-- Ribbon Toolbar -->
-            <div class="editor-ribbon-toolbar d-flex flex-wrap align-items-center gap-1 p-2 bg-light border rounded-top" style="border-bottom: 1px solid #dee2e6 !important;">
-              <!-- Headings -->
-              <select class="form-select form-select-sm ribbon-select" style="width: auto; min-width: 110px; font-size:12px;" onchange="applyRibbonHeading(this.value)">
-                <option value="p">فقرة عادية</option>
-                <option value="h1">عنوان رئيسي (H1)</option>
-                <option value="h2">عنوان فرعي (H2)</option>
-                <option value="h3">عنوان جانبي (H3)</option>
-              </select>
-
-              <div class="vr mx-1" style="height: 20px;"></div>
-
-              <!-- Basic Formatting -->
-              <div class="btn-group btn-group-sm" role="group">
-                <button type="button" class="btn btn-outline-secondary ribbon-btn" onclick="execEditorCommand('bold')" onmousedown="saveCurrentSelection()" title="غامق (Bold)"><i class="bi bi-type-bold"></i></button>
-                <button type="button" class="btn btn-outline-secondary ribbon-btn" onclick="execEditorCommand('italic')" onmousedown="saveCurrentSelection()" title="مائل (Italic)"><i class="bi bi-type-italic"></i></button>
-                <button type="button" class="btn btn-outline-secondary ribbon-btn" onclick="execEditorCommand('underline')" onmousedown="saveCurrentSelection()" title="تسطير (Underline)"><i class="bi bi-type-underline"></i></button>
-              </div>
-
-              <div class="vr mx-1" style="height: 20px;"></div>
-
-              <!-- Text Direction: RTL / LTR -->
-              <div class="btn-group btn-group-sm" role="group">
-                <button type="button" class="btn btn-outline-secondary ribbon-btn active" id="dirRtlBtn" onclick="applyTextDirection('rtl')" onmousedown="saveCurrentSelection()" title="اتجاه النص من اليمين لليسار (Right-to-Left RTL)"><i class="bi bi-text-paragraph" style="transform: scaleX(-1); display:inline-block;"></i> <span style="font-size:11px; font-weight:bold;">RTL</span></button>
-                <button type="button" class="btn btn-outline-secondary ribbon-btn" id="dirLtrBtn" onclick="applyTextDirection('ltr')" onmousedown="saveCurrentSelection()" title="اتجاه النص من اليسار لليمين (Left-to-Right LTR)"><i class="bi bi-text-paragraph"></i> <span style="font-size:11px; font-weight:bold;">LTR</span></button>
-              </div>
-
-              <div class="vr mx-1" style="height: 20px;"></div>
-
-              <!-- Alignment: Right, Center, Left, Justify -->
-              <div class="btn-group btn-group-sm" role="group">
-                <button type="button" class="btn btn-outline-secondary ribbon-btn active" id="alignRightBtn" onclick="applyAlignment('right')" onmousedown="saveCurrentSelection()" title="محاذاة لليمين (Align Right)"><i class="bi bi-text-right"></i></button>
-                <button type="button" class="btn btn-outline-secondary ribbon-btn" id="alignCenterBtn" onclick="applyAlignment('center')" onmousedown="saveCurrentSelection()" title="توسيط (Center)"><i class="bi bi-text-center"></i></button>
-                <button type="button" class="btn btn-outline-secondary ribbon-btn" id="alignLeftBtn" onclick="applyAlignment('left')" onmousedown="saveCurrentSelection()" title="محاذاة لليسار (Align Left)"><i class="bi bi-text-left"></i></button>
-                <button type="button" class="btn btn-outline-secondary ribbon-btn" id="alignJustifyBtn" onclick="applyAlignment('justify')" onmousedown="saveCurrentSelection()" title="ضبط كشيدة (Justify)"><i class="bi bi-justify"></i></button>
-              </div>
-
-              <div class="vr mx-1" style="height: 20px;"></div>
-
-              <!-- Colors -->
-              <div class="btn-group btn-group-sm dropdown" role="group">
-                <button type="button" class="btn btn-outline-secondary ribbon-btn dropdown-toggle d-flex align-items-center gap-1" data-bs-toggle="dropdown" aria-expanded="false" title="لون الخط (Font Color)">
-                  <span style="display:inline-flex; flex-direction:column; align-items:center; line-height:1;">
-                    <i class="bi bi-fonts"></i>
-                    <span id="ribbonTextColorIndicator" style="display:inline-block; width:12px; height:3px; background-color:#0f2744; border-radius:1px; margin-top:1px;"></span>
-                  </span>
-                </button>
-                <ul class="dropdown-menu p-2 shadow-sm" style="min-width: 180px; direction: rtl; text-align: right; z-index: 1055;">
-                  <li><h6 class="dropdown-header px-1 py-0 mb-2" style="font-size:11px;">ألوان شائعة</h6></li>
-                  <li>
-                    <div class="d-flex flex-wrap gap-1 mb-2">
-                      <div onclick="applyTextColor('#000000')" style="width:20px;height:20px;background:#000000;border-radius:4px;cursor:pointer;border:1px solid #ccc;" title="أسود"></div>
-                      <div onclick="applyTextColor('#002060')" style="width:20px;height:20px;background:#002060;border-radius:4px;cursor:pointer;border:1px solid #ccc;" title="كحلي رسمي"></div>
-                      <div onclick="applyTextColor('#2e8de4')" style="width:20px;height:20px;background:#2e8de4;border-radius:4px;cursor:pointer;border:1px solid #ccc;" title="أزرق"></div>
-                      <div onclick="applyTextColor('#dc2626')" style="width:20px;height:20px;background:#dc2626;border-radius:4px;cursor:pointer;border:1px solid #ccc;" title="أحمر"></div>
-                      <div onclick="applyTextColor('#16a34a')" style="width:20px;height:20px;background:#16a34a;border-radius:4px;cursor:pointer;border:1px solid #ccc;" title="أخضر"></div>
-                      <div onclick="applyTextColor('#b4871a')" style="width:20px;height:20px;background:#b4871a;border-radius:4px;cursor:pointer;border:1px solid #ccc;" title="ذهبي"></div>
-                    </div>
-                  </li>
-                </ul>
-              </div>
-
-              <!-- Lists -->
-              <div class="btn-group btn-group-sm" role="group">
-                <button type="button" class="btn btn-outline-secondary ribbon-btn" onclick="execEditorCommand('insertUnorderedList')" onmousedown="saveCurrentSelection()" title="قائمة نقطية (Bullet List)"><i class="bi bi-list-ul"></i></button>
-                <button type="button" class="btn btn-outline-secondary ribbon-btn" onclick="execEditorCommand('insertOrderedList')" onmousedown="saveCurrentSelection()" title="قائمة رقمية (Numbered List)"><i class="bi bi-list-ol"></i></button>
-              </div>
-
-              <div class="vr mx-1" style="height: 20px;"></div>
-
-              <!-- Clear formatting -->
-              <button type="button" class="btn btn-sm btn-outline-secondary ribbon-btn" onclick="execEditorCommand('removeFormat')" onmousedown="saveCurrentSelection()" title="إزالة التنسيق"><i class="bi bi-eraser"></i></button>
-
-              <div class="vr mx-1" style="height: 20px;"></div>
-              <button type="button" class="btn btn-sm btn-outline-primary ribbon-btn" onmousedown="saveCurrentSelection()" onclick="document.getElementById('editorImageInput').click()" title="إدراج صورة (Insert picture)"><i class="bi bi-image"></i> صورة</button>
-              <input type="file" id="editorImageInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple style="display:none" form="__none__">
-            </div>
-
-            <!-- Contenteditable editor element -->
-            <div id="richBodyEditor" class="form-control rounded-bottom" contenteditable="true" style="min-height: 220px; max-height: 480px; overflow-y: auto; direction: rtl; text-align: right; border-top: none; font-size: 14px; line-height: 1.7; background: #fff;"></div>
-            <div id="editorImageBar" class="editor-image-bar" style="display:none;">
-              <span class="small fw-bold text-muted ms-1">حجم الصورة:</span>
-              <button type="button" class="btn btn-sm btn-light" data-w="144">صغير</button>
-              <button type="button" class="btn btn-sm btn-light" data-w="288">متوسط</button>
-              <button type="button" class="btn btn-sm btn-light" data-w="432">كبير</button>
-              <button type="button" class="btn btn-sm btn-light" data-w="576">عرض الصفحة</button>
-              <button type="button" class="btn btn-sm btn-outline-danger" data-act="delete" title="حذف الصورة"><i class="bi bi-trash"></i></button>
-            </div>
-            <div class="form-text small mt-1"><i class="bi bi-info-circle"></i> الصور: زر «صورة» أو لصق مباشر، واضغط على الصورة لتغيير حجمها.</div>
-            <textarea class="form-control" name="full_body" id="full_body_hidden" style="display:none;"></textarea>
+            {% include "_editor.html" %}
           </div>
 
           <details class="form-fold mb-3" style="direction: rtl; text-align: right;">
@@ -377,9 +284,9 @@
   details.form-fold[open] > summary::before { transform:rotate(90deg); }
   details.form-fold[open] { padding-bottom:12px; }
 </style>
-<script src="{{ url_for('static', filename='js/editor_images.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/editor_images.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/editor_tools.js') }}?v=2"></script>
 <script>
-  let savedRange = null;
 
   function updatePreview(val) {
     const n = parseInt(val) || 0;
@@ -390,216 +297,6 @@
     document.getElementById('preview-code').textContent = `${padded} ${office} ${month}-${year}`;
   }
 
-  function saveCurrentSelection() {
-    const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0) {
-      savedRange = sel.getRangeAt(0).cloneRange();
-    }
-  }
-
-  function restoreSavedSelection() {
-    if (savedRange) {
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(savedRange);
-    }
-  }
-
-  function execEditorCommand(cmd, val = null) {
-    const editor = document.getElementById('richBodyEditor');
-    if (!editor) return;
-    editor.focus();
-    restoreSavedSelection();
-    try {
-      document.execCommand('styleWithCSS', false, true);
-    } catch(e) {}
-    document.execCommand(cmd, false, val);
-    saveCurrentSelection();
-    syncEditorToHidden();
-  }
-
-  function applyRibbonHeading(val) {
-    const editor = document.getElementById('richBodyEditor');
-    if (!editor) return;
-    editor.focus();
-    restoreSavedSelection();
-    if (val === 'p') {
-      document.execCommand('formatBlock', false, '<p>');
-    } else {
-      document.execCommand('formatBlock', false, `<${val}>`);
-    }
-    saveCurrentSelection();
-    syncEditorToHidden();
-  }
-
-  function applyTextColor(color) {
-    if (!color) return;
-    const editor = document.getElementById('richBodyEditor');
-    if (!editor) return;
-    editor.focus();
-    restoreSavedSelection();
-    const indicator = document.getElementById('ribbonTextColorIndicator');
-    if (indicator) indicator.style.backgroundColor = color;
-    try {
-      document.execCommand('styleWithCSS', false, true);
-    } catch(e) {}
-    document.execCommand('foreColor', false, color);
-    saveCurrentSelection();
-    syncEditorToHidden();
-  }
-
-  function applyTextDirection(dir) {
-    const editor = document.getElementById('richBodyEditor');
-    if (!editor) return;
-    editor.focus();
-    restoreSavedSelection();
-
-    const isRtl = (dir === 'rtl');
-    const defaultAlign = isRtl ? 'right' : 'left';
-    editor.setAttribute('dir', dir);
-    editor.style.direction = dir;
-
-    const sel = window.getSelection();
-    let affected = false;
-
-    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
-      const range = sel.getRangeAt(0);
-      const blocks = editor.querySelectorAll('p, div, h1, h2, h3, h4, ul, ol, li');
-      blocks.forEach(b => {
-        if (range.intersectsNode(b)) {
-          b.setAttribute('dir', dir);
-          b.style.direction = dir;
-          if (!b.style.textAlign || (isRtl && b.style.textAlign === 'left') || (!isRtl && b.style.textAlign === 'right')) {
-            b.style.textAlign = defaultAlign;
-          }
-          affected = true;
-        }
-      });
-    }
-
-    if (!affected) {
-      let node = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).commonAncestorContainer : null;
-      let targetBlock = null;
-      while (node && node !== editor) {
-        if (node.nodeType === 1 && ['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI'].includes(node.tagName)) {
-          targetBlock = node;
-          break;
-        }
-        node = node.parentNode;
-      }
-
-      if (targetBlock) {
-        targetBlock.setAttribute('dir', dir);
-        targetBlock.style.direction = dir;
-        targetBlock.style.textAlign = defaultAlign;
-      } else {
-        const blocks = editor.querySelectorAll('p, div, h1, h2, h3, h4, ul, ol, li');
-        if (blocks.length > 0) {
-          blocks.forEach(b => {
-            b.setAttribute('dir', dir);
-            b.style.direction = dir;
-            if (!b.style.textAlign || (isRtl && b.style.textAlign === 'left') || (!isRtl && b.style.textAlign === 'right')) {
-              b.style.textAlign = defaultAlign;
-            }
-          });
-        } else if (editor.innerHTML.trim()) {
-          editor.innerHTML = `<p dir="${dir}" style="text-align: ${defaultAlign};">${editor.innerHTML.trim()}</p>`;
-        }
-        editor.style.textAlign = defaultAlign;
-      }
-    }
-
-    const rtlBtn = document.getElementById('dirRtlBtn');
-    const ltrBtn = document.getElementById('dirLtrBtn');
-    if (rtlBtn && ltrBtn) {
-      if (isRtl) {
-        rtlBtn.classList.add('active');
-        ltrBtn.classList.remove('active');
-      } else {
-        ltrBtn.classList.add('active');
-        rtlBtn.classList.remove('active');
-      }
-    }
-
-    // Also update alignment button states
-    updateAlignButtons(defaultAlign);
-
-    saveCurrentSelection();
-    syncEditorToHidden();
-  }
-
-  function applyAlignment(align) {
-    const editor = document.getElementById('richBodyEditor');
-    if (!editor) return;
-    editor.focus();
-    restoreSavedSelection();
-
-    const cmdMap = {
-      'right': 'justifyRight',
-      'center': 'justifyCenter',
-      'left': 'justifyLeft',
-      'justify': 'justifyFull'
-    };
-    try {
-      document.execCommand('styleWithCSS', false, true);
-    } catch(e) {}
-    if (cmdMap[align]) {
-      document.execCommand(cmdMap[align], false, null);
-    }
-
-    const sel = window.getSelection();
-    let node = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).commonAncestorContainer : null;
-    let targetBlock = null;
-    while (node && node !== editor) {
-      if (node.nodeType === 1 && ['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI'].includes(node.tagName)) {
-        targetBlock = node;
-        break;
-      }
-      node = node.parentNode;
-    }
-    if (targetBlock) {
-      targetBlock.style.textAlign = align;
-    } else {
-      editor.style.textAlign = align;
-      const blocks = editor.querySelectorAll('p, div, h1, h2, h3, h4, ul, ol, li');
-      blocks.forEach(b => { b.style.textAlign = align; });
-    }
-
-    updateAlignButtons(align);
-    saveCurrentSelection();
-    syncEditorToHidden();
-  }
-
-  function updateAlignButtons(align) {
-    const btnMap = {
-      'right': 'alignRightBtn',
-      'center': 'alignCenterBtn',
-      'left': 'alignLeftBtn',
-      'justify': 'alignJustifyBtn'
-    };
-    Object.keys(btnMap).forEach(k => {
-      const b = document.getElementById(btnMap[k]);
-      if (b) {
-        if (k === align) b.classList.add('active');
-        else b.classList.remove('active');
-      }
-    });
-  }
-
-  function syncEditorToHidden() {
-    const editor = document.getElementById('richBodyEditor');
-    const hidden = document.getElementById('full_body_hidden');
-    if (editor && hidden) {
-      let html = editor.innerHTML.trim();
-      const edDir = editor.getAttribute('dir') || (editor.style.direction || 'rtl');
-      const edAlign = editor.style.textAlign || (edDir === 'rtl' ? 'right' : 'left');
-      if (html && !html.startsWith('<p') && !html.startsWith('<div') && !html.startsWith('<h') && !html.startsWith('<ul') && !html.startsWith('<ol')) {
-        html = `<p dir="${edDir}" style="text-align: ${edAlign};">${html}</p>`;
-      }
-      hidden.value = html;
-    }
-  }
-
   // Initialize editor content from database
   document.addEventListener('DOMContentLoaded', function() {
     const initialBody = {{ letter_body | tojson }};
@@ -607,7 +304,7 @@
     if (editor) {
       if (initialBody) {
         if (!initialBody.includes('<p') && !initialBody.includes('<div') && !initialBody.includes('<h1') && !initialBody.includes('<ul') && !initialBody.includes('<ol')) {
-          editor.innerHTML = initialBody.split('\n').map(l => `<p dir="rtl" style="text-align: right;">${l || '<br>'}</p>`).join('');
+          editor.innerHTML = initialBody.split(/\n+/).map(l => `<p dir="rtl" style="text-align: right;">${l || '<br>'}</p>`).join('');
         } else {
           editor.innerHTML = initialBody;
         }
@@ -616,19 +313,6 @@
       }
       syncEditorToHidden();
 
-      editor.addEventListener('input', syncEditorToHidden);
-      editor.addEventListener('keyup', () => {
-        saveCurrentSelection();
-        syncEditorToHidden();
-      });
-      editor.addEventListener('mouseup', saveCurrentSelection);
-      editor.addEventListener('blur', syncEditorToHidden);
-      editor.addEventListener('paste', () => {
-        setTimeout(() => {
-          saveCurrentSelection();
-          syncEditorToHidden();
-        }, 10);
-      });
     }
 
     function updateEditHeaderVisibility() {

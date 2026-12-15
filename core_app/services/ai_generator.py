@@ -31,50 +31,6 @@ def normalize_recipient(recipient: str) -> str:
 
 
 # ─── System prompts ────────────────────────────────────────────────────────────
-STYLE_DESCRIPTION = """الأسلوب الرسمي المطلوب: يجب أن يكون الخطاب مباشراً، مهنياً، وموجزاً قدر الإمكان.
-تجنب الديباجات الطويلة، والمقدمات، والخواتيم المبالغ فيها. ركز على نقل المعلومات والطلبات بشكل دقيق ومباشر.
-ابنِ الجمل بناءً على محتوى المسودة الفعلي أدناه فقط، دون إضافة أي حشو أو تفاصيل إنشائية غير ضرورية."""
-
-LETTER_SYSTEM = f"""أنت محرر مراسلات رسمية محترف متخصص في صياغة الخطابات الإدارية باللغة العربية الفصحى الرسمية والمباشرة.
-مهمتك: إعادة صياغة وتحرير النص المقدم إليك ليكون خطاباً رسمياً، دقيقاً، ومختصراً.
-
-{STYLE_DESCRIPTION}
-
-قواعد الصياغة:
-1. الدخول في صلب الموضوع مباشرة بعد تحية قصيرة جداً إن لزم الأمر.
-2. عرض السياق والطلب بناءً على المسودة حصرياً بشكل واضح وموجز.
-3. اختتام الخطاب بعبارة شكر قصيرة جداً (مثل: وتفضلوا بقبول فائق الاحترام).
-
-القواعد الصارمة:
-- لا تضف أي فقرات ترحيبية أو إنشائية طويلة. كن مباشراً.
-- استخدم اللغة العربية الفصحى الرسمية الواضحة والمباشرة.
-- لا تضف أي نص، تعليقات، عناوين، أو أرقام فقرات خارج جسم الخطاب نفسه.
-- لا تكتب أسطر المرسل أو المرسل إليه أو الموضوع أو التوقيع.
-- أعد فقط نص جسم الخطاب.
-- حافظ على جميع المعلومات التقنية والأسماء والأرقام كما هي.
-
-{{attachment_instruction}}"""
-
-REQUEST_SYSTEM = f"""أنت محرر مراسلات رسمية محترف متخصص في صياغة المذكرات والطلبات الإدارية باللغة العربية الفصحى الرسمية والمباشرة.
-مهمتك: إعادة صياغة وتحرير النص المقدم إليك ليكون طلباً رسمياً، دقيقاً، ومختصراً.
-
-{STYLE_DESCRIPTION}
-
-قواعد الصياغة:
-1. الدخول في صلب الموضوع مباشرة.
-2. عرض المبررات والطلب بشكل واضح، مباشر، وموجز.
-3. اختتام الطلب بعبارة شكر قصيرة جداً.
-
-القواعد الصارمة:
-- لا تضف أي فقرات ترحيبية أو إنشائية طويلة.
-- استخدم اللغة العربية الفصحى الرسمية الواضحة والمباشرة.
-- لا تضف أي نص، تعليقات، عناوين، أو أرقام فقرات.
-- لا تكتب أسطر المرسل أو المرسل إليه أو التوقيع.
-- أعد فقط نص جسم الطلب.
-- حافظ على جميع الأرقام والأسماء كما هي تماماً.
-
-{{attachment_instruction}}"""
-
 EXTRACTION_SYSTEM = """أنت مساعد ذكي متخصص في تحليل المراسلات الرسمية والخطابات الإدارية باللغة العربية.
 مهمتك: قراءة النص المستخرج من المستند المرفق واستخراج الحقول التالية منه بدقة تامة:
 
@@ -197,6 +153,10 @@ def get_user_keys(user_email: str) -> dict:
         return {}
 
 
+MAX_OUTPUT_TOKENS = 6000      # enough for a detailed report
+REQUEST_TIMEOUT = 50          # seconds, so a stuck provider gives way to the next one
+
+
 # ─── Provider callers ─────────────────────────────────────────────────────────
 def _call_gemini(api_key: str, system: str, user_msg: str) -> str:
     import google.generativeai as genai
@@ -205,20 +165,20 @@ def _call_gemini(api_key: str, system: str, user_msg: str) -> str:
         model_name="gemini-3.5-flash",
         system_instruction=system,
     )
-    response = model.generate_content(user_msg)
+    response = model.generate_content(user_msg, request_options={"timeout": REQUEST_TIMEOUT})
     return response.text
 
 
 def _call_groq(api_key: str, system: str, user_msg: str) -> str:
     from groq import Groq
-    client = Groq(api_key=api_key)
+    client = Groq(api_key=api_key, timeout=REQUEST_TIMEOUT, max_retries=0)
     resp = client.chat.completions.create(
         model="llama-3.3-70b-versatile",
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": user_msg},
         ],
-        max_tokens=2048,
+        max_tokens=MAX_OUTPUT_TOKENS,
         temperature=0.4,
     )
     return resp.choices[0].message.content
@@ -226,14 +186,14 @@ def _call_groq(api_key: str, system: str, user_msg: str) -> str:
 
 def _call_deepseek(api_key: str, system: str, user_msg: str) -> str:
     from openai import OpenAI
-    client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
+    client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com", timeout=REQUEST_TIMEOUT, max_retries=0)
     resp = client.chat.completions.create(
         model="deepseek-chat",
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": user_msg},
         ],
-        max_tokens=2048,
+        max_tokens=MAX_OUTPUT_TOKENS,
         temperature=0.4,
     )
     return resp.choices[0].message.content
@@ -248,31 +208,10 @@ def _is_rate_limit_error(e: Exception) -> bool:
     ])
 
 
-# ─── Main generation function ─────────────────────────────────────────────────
-def get_system_prompt(doc_type: str, num_tables: int = 0, num_images: int = 0) -> str:
-    attachment_instruction = ""
-    if num_tables > 0 or num_images > 0:
-        parts = []
-        if num_tables > 0:
-            parts.append(f"{num_tables} جداول")
-        if num_images > 0:
-            parts.append(f"{num_images} صور")
-        
-        tags = []
-        for i in range(1, num_tables + 1):
-            tags.append(f"{{{{TABLE_{i}}}}}")
-        for i in range(1, num_images + 1):
-            tags.append(f"{{{{IMAGE_{i}}}}}")
-            
-        attachment_instruction = f"ملاحظة هامة: المستخدم قام بإرفاق {' و'.join(parts)}. يجب عليك وضع العلامات التالية ({', '.join(tags)}) في الأماكن المناسبة داخل النص المُصاغ ليتم إدراج الجداول والصور مكانها تلقائياً."
-
-    if doc_type == "letter":
-        return LETTER_SYSTEM.format(attachment_instruction=attachment_instruction)
-    return REQUEST_SYSTEM.format(attachment_instruction=attachment_instruction)
-
-
-def run_providers(system_prompt: str, user_message: str, user_email: str = "") -> dict:
-    """Ask the user's configured providers in order (Gemini, Groq, DeepSeek) until one answers."""
+# ─── Running a request ─────────────────────────────────────────────────────────
+def run_providers(system_prompt: str, user_message: str, user_email: str = "", prefer: str = "") -> dict:
+    """Ask the user's configured providers in order (Gemini, Groq, DeepSeek) until one answers.
+    `prefer` names the provider to try first."""
     # Load user API keys
     keys = get_user_keys(user_email) if user_email else {}
 
@@ -281,6 +220,7 @@ def run_providers(system_prompt: str, user_message: str, user_email: str = "") -
         ("Groq",     keys.get("groq", ""),     _call_groq),
         ("DeepSeek", keys.get("deepseek", ""), _call_deepseek),
     ]
+    PROVIDERS.sort(key=lambda p: p[0].lower() != (prefer or "").lower())     # stable: the rest keep their order
 
     last_error = None
     tried = []
@@ -315,39 +255,6 @@ def run_providers(system_prompt: str, user_message: str, user_email: str = "") -
         "success": False,
         "error": f"فشل الاتصال بجميع مزودي الذكاء الاصطناعي. آخر خطأ: {last_error}",
     }
-
-
-def generate_arabic_text(
-    doc_type: str,
-    sender: str,
-    recipient: str,
-    subject: str,
-    raw_draft: str,
-    user_email: str = "",
-    num_tables: int = 0,
-    num_images: int = 0,
-) -> dict:
-    """
-    Generate formal Arabic letter/request body text using cloud AI providers.
-    Tries Gemini → Groq → DeepSeek, failing over on rate-limit errors.
-    """
-    system_prompt = get_system_prompt(doc_type, num_tables, num_images)
-    type_label = "خطاب رسمي" if doc_type == "letter" else "طلب رسمي"
-    recipient_ar = normalize_recipient(recipient)
-
-    user_message = f"""قم بصياغة {type_label} رسمي بناءً على المعلومات التالية:
-
-المرسل: {sender}
-المرسل إليه: {recipient_ar}
-الموضوع: {subject}
-
-المسودة / الفكرة الرئيسية:
-{raw_draft}
-
-اكتب {type_label} بشكل مباشر ومختصر وفقاً للتعليمات.
-تذكر وضع النص النهائي بين <text> و </text> ولا تكتب أي كلمة أخرى خارجها."""
-
-    return run_providers(system_prompt, user_message, user_email)
 
 
 def extract_document_fields(raw_text: str, user_email: str = "") -> dict:
@@ -410,57 +317,3 @@ def extract_document_fields(raw_text: str, user_email: str = "") -> dict:
             continue
 
     return None
-
-
-def get_available_models() -> list:
-    return ["Gemini 3.5 Flash", "Groq LLaMA-3.3-70B", "DeepSeek Chat"]
-
-
-def build_full_document_text(generated_body: str) -> str:
-    text = generated_body.strip()
-    text = re.sub(r'\n{3,}', '\n\n', text)
-    return text
-FORMAT_SYSTEM = """أنت محرر مراسلات رسمية ذكي.
-مهمتك: تنسيق وضبط النص الإداري المقدم إليك ليكون جاهزاً للطباعة والاعتماد.
-سيتم تزويدك بالنص الأساسي للخطاب، ومعلومات حول وجود "مرفقات" (جداول أو صور) سيتم إدراجها.
-
-القواعد:
-1. حافظ على محتوى النص والمعنى بالكامل ولكن أعد تنسيق الفقرات لتكون أكثر احترافية.
-2. إذا تم إخبارك بوجود "جدول"، يجب عليك إدراج العلامة {{TABLE_1}} في المكان الأنسب داخل النص (عادةً بعد مقدمة تشير إلى بيانات أو إحصائيات، أو في منتصف الخطاب).
-3. إذا تم إخبارك بوجود "صور"، يجب عليك إدراج العلامة {{IMAGE_1}} في المكان الأنسب داخل النص (عادةً بعد الإشارة لمرفق مصور، أو في نهاية النص قبل الختام).
-4. أعد فقط النص المنسق بالكامل، جاهزاً للنسخ، دون أي تعليقات خارجية. لا تضف التوقيعات أو ترويسة الخطاب.
-"""
-
-def format_document_with_ai(full_body: str, has_table: bool, has_images: bool, user_email: str) -> dict:
-    import json
-    
-    keys = get_user_keys(user_email) if user_email else {}
-    
-    providers = [
-        ("Gemini 3.5 Flash", _call_gemini, keys.get("gemini")),
-        ("Groq LLaMA-3.3-70B", _call_groq, keys.get("groq")),
-        ("DeepSeek Chat", _call_deepseek, keys.get("deepseek"))
-    ]
-    
-    attachments_info = []
-    if has_table:
-        attachments_info.append("ملاحظة: المستخدم سيقوم بإرفاق (جدول). الرجاء إدراج {{TABLE_1}} في المكان المناسب.")
-    if has_images:
-        attachments_info.append("ملاحظة: المستخدم سيقوم بإرفاق (صور). الرجاء إدراج {{IMAGE_1}} في المكان المناسب.")
-        
-    user_message = "النص المراد تنسيقه:\n" + full_body
-    if attachments_info:
-        user_message += "\n\n" + "\n".join(attachments_info)
-
-    for name, caller, api_key in providers:
-        if not api_key:
-            continue
-        try:
-            logger.info(f"Trying provider for formatting: {name}")
-            raw = caller(api_key, FORMAT_SYSTEM, user_message)
-            return {"success": True, "text": _clean_output(raw), "model": name}
-        except Exception as e:
-            logger.warning(f"Formatting failed with {name}: {e}")
-            continue
-
-    return {"success": False, "error": "All configured AI providers failed or no API keys are set."}

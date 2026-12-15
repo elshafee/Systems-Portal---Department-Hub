@@ -600,6 +600,35 @@ def letter_fields_from_doc(doc):
     }
 
 
+def attach_original(path, cover_for):
+    """Put the forwarded letter behind its cover letter, in the same Word file.
+    Returns a warning for the user when it could not be attached."""
+    if not cover_for or not cover_for.get("attach"):
+        return None
+    source = db.session.get(Document, cover_for.get("id") or 0)
+    try:
+        if not source or not source.generated_filename:
+            raise FileNotFoundError("original letter not found")
+        source_path = os.path.join(GENERATED_FOLDER, source.generated_filename)
+        if not os.path.exists(source_path) and os.environ.get("ONEDRIVE_SHARE_URL"):
+            from services.onedrive import download_file_from_share
+            download_file_from_share(source.generated_filename, source_path, office_code=source.office_code)
+        from services.docx_attach import append_document
+        append_document(path, source_path)
+        return None
+    except Exception:
+        logger.exception("Could not attach document %s to its cover letter", cover_for.get("id"))
+        return f"تعذر إرفاق الخطاب الأصلي ({cover_for.get('code', '')}) داخل الملف. أرفقه يدوياً."
+
+
+def cover_for_from_form(form):
+    """The letter a new cover letter forwards, if the user may open it."""
+    source = db.session.get(Document, form.get("cover_for", type=int) or 0)
+    if source and user_can_access_office(source.office_code):
+        return {"id": source.id, "code": source.full_code, "attach": form.get("attach_original") == "1"}
+    return None
+
+
 def missing_letter_field(form):
     """Message for a required field left empty, or None. A free-form letter prints no subject."""
     if form.get("remove_header_table") != "1" and not form.get("subject", "").strip():
@@ -811,6 +840,9 @@ def index():
                     build_letter(upload_path, generated_path, full_code, curr_office,
                                  letter_fields_from_form(request.form), options_from_form(request.form),
                                  image_paths=image_paths, image_sizes=image_sizes)
+                    warning = attach_original(generated_path, cover_for_from_form(request.form))
+                    if warning:
+                        flash(warning, "warning")
 
                     # Cleanup temp image files
                     for p in temp_image_files:
@@ -906,10 +938,13 @@ def index():
             doc.generated_body = request.form.get("full_body", "")
             from services.letter_builder import options_from_form
             options = options_from_form(request.form)
-            source = db.session.get(Document, request.form.get("cover_for", type=int) or 0)
-            if source and user_can_access_office(source.office_code):
-                options["cover_for"] = {"id": source.id, "code": source.full_code}
+            cover_for = cover_for_from_form(request.form)
+            if cover_for:
+                options["cover_for"] = cover_for
             doc.render_options = json.dumps(options, ensure_ascii=False)
+            if request.form.get("ai_model"):
+                doc.ai_model = request.form["ai_model"][:100]
+                doc.raw_draft = request.form.get("ai_prompt", "")
 
             # Auto-save contact info
             if doc.recipient:
@@ -1427,6 +1462,7 @@ def preview_document():
             build_letter(upload_path, temp_docx_path, full_code, curr_office,
                          letter_fields_from_form(request.form), options_from_form(request.form),
                          image_paths=image_paths, image_sizes=image_sizes)
+            attach_original(temp_docx_path, cover_for_from_form(request.form))
 
             # Cleanup temp image files used for preview
             for p in temp_image_files:
@@ -1671,6 +1707,9 @@ def edit(doc_id):
 
                 build_letter(tmpl_path, new_generated_path, new_full_code, office_cfg,
                              letter_fields_from_doc(doc), options)
+                warning = attach_original(new_generated_path, options.get("cover_for"))
+                if warning:
+                    flash(warning, "warning")
             else:
                 from services.word_editor import replace_placeholder, update_code_in_docx
                 replace_placeholder(upload_path, new_generated_path, new_full_code)
@@ -2172,235 +2211,82 @@ def edit_user(email):
 
 
 # ── AI Content Generator Routes ─────────────────────────────────────────────
-#
-# Placeholder contract with the .docx/.pages letterhead template:
-#   {{CODE_NUMBER}}  -> document code, e.g. "0031 ESSIC 05-2026"
-#   {{SEND_TO}}      -> recipient office/department (normalized Arabic)
-#   {{SUBJECT}}      -> subject line
-#   {{STACK_HOLDER}} -> recipient's formal name/title line, e.g.
-#                       "السيد الأستاذ الدكتور / محمد عبدالعال – الموقر"
-#   {{POSITION}}     -> recipient's position, e.g. "نائب رئيس جامعة حورس - مصر"
-#   {{BODY_TEXT}}    -> generated letter body ONLY (paragraphs, no header/signature)
-#
-# NOTE: these exact token names (SEND_TO / STACK_HOLDER, in this word order)
-# must match whatever .docx/.pages template is actually uploaded. A previous
-# version of this code used {{TO_SEND}}/{{HOLDER_STACK}} based on an older
-# template file, which didn't match the token names in the template actually
-# used in production — those two fields were left unreplaced as literal
-# "{{TO_SEND}}"/"{{HOLDER_STACK}}" text. Always grep the real template's XML
-# for `{{[A-Z_]*}}` before assuming a placeholder's exact name/order.
-#
-# The template already renders sender info and the closing signature as
-# static content, so those are never re-embedded into {{BODY_TEXT}}.
+# The AI only prepares a draft: it opens in the normal letter editor, and the number is
+# reserved when the user saves it there (same path as a hand-written letter).
 
-from services.ai_generator import (generate_arabic_text, build_full_document_text,
-                                     get_available_models)
-from services.letter_builder import build_letter, options_from_form, with_opening
-
-
-@app.route("/ai/new")
+@app.route("/ai/new", methods=["GET", "POST"])
 @login_required
 def ai_step1():
-    return render_template("ai_step1.html")
+    from offices import get_current_office
+    from services.ai_generator import get_user_keys
+    from services.ai_writer import DOC_TYPES, LANGUAGES, LENGTHS, TONES, reference_text, write_document
+    from services.letter_builder import strip_office_codes
+
+    office = get_current_office()
+    user_email = session["user"]["email"]
+    names = {"gemini": "Gemini", "groq": "Groq", "deepseek": "DeepSeek"}
+    providers = [names[k] for k, v in get_user_keys(user_email).items() if v]
+    form = {"prompt": "", "doc_type": "auto", "tone": "formal", "length": "medium", "language": "ar",
+            "provider": "", "recipient": "", "holder_name": "", "position": "", "reference": ""}
+
+    if request.method == "POST":
+        form = {k: request.form.get(k, "").strip() or default for k, default in form.items()}
+        for key, allowed, default in (("doc_type", DOC_TYPES, "auto"), ("tone", TONES, "formal"),
+                                      ("length", LENGTHS, "medium"), ("language", LANGUAGES, "ar")):
+            if form[key] not in allowed:
+                form[key] = default
+        problem, reference = None, form["reference"]
+        upload = request.files.get("reference_file")
+        if upload and upload.filename:
+            try:
+                reference = f"{reference}\n\n{reference_text(upload)}".strip()
+            except ValueError as e:
+                problem = str(e)
+        if not form["prompt"]:
+            problem = "اكتب ما تريد إنشاءه."
+        if not user_can_access_office(office["code"]):
+            problem = "ليس لديك صلاحية الكتابة باسم هذه الجهة."
+        if problem:
+            flash(problem, "warning")
+        else:
+            draft = write_document(form, reference, user_email)
+            if draft["success"]:
+                if not draft["complete"]:
+                    flash("توقف الذكاء الاصطناعي قبل إكمال النص. راجع نهايته، أو اطلب طولاً أقل.", "warning")
+                letter = draft["layout"] == "letter"
+                return render_new_letter(office["code"], prefill={
+                    **{k: draft[k] for k in ("file_title", "recipient", "holder_name", "position", "subject", "body", "model")},
+                    "sender": strip_office_codes(office.get("manager_title", "")) if letter else "",
+                    "remove_header_table": not letter,
+                    "remove_signature": not draft["signature"],
+                    "ai_prompt": form["prompt"],
+                })
+            flash(f"خطأ في توليد المحتوى: {draft['error']}", "danger")
+
+    contacts = Contact.query.filter(Contact.type == "recipient").filter(
+        (Contact.office_code == office["code"]) | (Contact.office_code == None)).all()
+    return render_template("ai_write.html", form=form, types=DOC_TYPES, tones=TONES, lengths=LENGTHS,
+                           languages=LANGUAGES, providers=providers,
+                           contacts=[{"name": c.name, "holder_name": c.holder_name or "", "position": c.position or ""}
+                                     for c in contacts])
 
 
 @app.route("/ai/compose/<doc_type>")
 @login_required
-def ai_step2(doc_type):
-    if doc_type not in ("letter", "request"):
-        return redirect(url_for("ai_step1"))
-        
-    from offices import get_current_office
-    curr_office = get_current_office()
-    office_code = curr_office['code']
-    contacts = Contact.query.filter((Contact.office_code == office_code) | (Contact.office_code == None)).all()
-    contacts_data = [
-        {
-            "name": c.name,
-            "type": c.type,
-            "holder_name": c.holder_name,
-            "position": c.position
-        } for c in contacts
-    ]
-    return render_template("ai_step2.html", doc_type=doc_type, models=get_available_models(), contacts=contacts_data)
+def ai_compose(doc_type):
+    """Old address of the second step."""
+    return redirect(url_for("ai_step1"))
 
 
-@app.route("/ai/generate", methods=["POST"])
+@app.route("/api/ai/edit", methods=["POST"])
 @login_required
-def ai_generate():
-    doc_type = request.form.get("doc_type", "letter")
-    sender = request.form.get("sender", "").strip()
-    recipient = request.form.get("recipient", "").strip()
-    subject = request.form.get("subject", "").strip()
-    holder_name = request.form.get("holder_name", "").strip()
-    position = request.form.get("position", "").strip()
-    raw_draft = request.form.get("raw_draft", "").strip()
-    model = request.form.get("model")
-
-    if not all([sender, recipient, subject, holder_name, position, raw_draft]):
-        flash("يرجى ملء جميع الحقول المطلوبة.", "warning")
-        return redirect(url_for("ai_step2", doc_type=doc_type))
-
-    user_email = session['user']['email']
-    result = generate_arabic_text(doc_type=doc_type, sender=sender, recipient=recipient, subject=subject,
-                                  raw_draft=raw_draft, user_email=user_email)
-
-    if not result["success"]:
-        flash(f"خطأ في توليد المحتوى: {result['error']}", "danger")
-        return redirect(url_for("ai_step2", doc_type=doc_type))
-
-    if result.get("warning"):
-        flash(result["warning"], "warning")
-
-    full_body = with_opening(build_full_document_text(generated_body=result["text"]))
-
-    return render_template("ai_step3.html", doc_type=doc_type, sender=sender, recipient=recipient, subject=subject,
-                           holder_name=holder_name, position=position, raw_draft=raw_draft,
-                           generated_body=result["text"], full_body=full_body, model=model,
-                           models=get_available_models(), )
-
-
-@app.route("/ai/finalize", methods=["POST"])
-@login_required
-def ai_finalize():
-    doc_type = request.form.get("doc_type", "letter")
-    sender = request.form.get("sender", "")
-    recipient = request.form.get("recipient", "")
-    subject = request.form.get("subject", "")
-    holder_name = request.form.get("holder_name", "")
-    position = request.form.get("position", "")
-    raw_draft = request.form.get("raw_draft", "")
-    full_body = request.form.get("full_body", "")
-    model = request.form.get("model")
-
-    image_paths = []
-    images = request.files.getlist("images")
-    if images:
-        import uuid
-        for img in images:
-            if img.filename:
-                ext = img.filename.split('.')[-1]
-                temp_path = os.path.join(UPLOAD_FOLDER, f"temp_{uuid.uuid4().hex}.{ext}")
-                img.save(temp_path)
-                image_paths.append(temp_path)
-
-    from offices import get_current_office
-    curr_office = get_current_office()
-    office_code = curr_office['code']
-    template_filename = curr_office['template']
-
-    upload_path = os.path.join(BASE_DIR, template_filename)
-    if not os.path.exists(upload_path):
-        flash(f"قالب النظام ({template_filename}) غير موجود.", "danger")
-        return redirect(url_for("ai_step1"))
-        
-    original_name = template_filename
-
-    now = datetime.utcnow()
-    serial = get_next_serial(now.month, now.year, office_code=office_code)
-    code = build_full_code(serial, now.month, now.year, office_code=office_code)
-
-    stem = office_code
-    gen_name = f"{stem}__{code.replace(' ', '_')}.docx"
-    gen_path = os.path.join(GENERATED_FOLDER, gen_name)
-
-    options = options_from_form(request.form)
-
-    try:
-        build_letter(upload_path, gen_path, code, curr_office, {
-            "recipient": recipient, "subject": subject, "holder_name": holder_name, "position": position,
-            "sender": sender, "full_body": full_body,       # external letter: the manager signs
-        }, options, image_paths=image_paths)
-        
-        from services.pdf_converter import convert_docx_to_pdf
-        gen_pdf_name = gen_name.replace(".docx", ".pdf")
-        gen_pdf_path = os.path.join(GENERATED_FOLDER, gen_pdf_name)
-        pdf_success = convert_docx_to_pdf(gen_path, gen_pdf_path)
-        if not pdf_success:
-            gen_pdf_name = None
-            
-    except Exception as e:
-        flash(f"خطأ في معالجة المستند: {e}", "danger")
-        return redirect(url_for("ai_step1"))
-
-    user_email = session['user']['email']
-    user_name = session['user']['name']
-    status = 'approved' if is_current_user_admin() else 'pending'
-
-    doc = Document(serial_number=serial, full_code=code, month=now.month, year=now.year, doc_type=doc_type,
-        sender=sender, recipient=recipient, subject=subject, holder_name=holder_name, position=position, raw_draft=raw_draft, generated_body=full_body,
-        filename=original_name, generated_filename=gen_name, generated_pdf_filename=gen_pdf_name, ai_model=model, username=user_name, email=user_email,
-        status=status, office_code=office_code, render_options=json.dumps(options, ensure_ascii=False))
-    
-    # Auto-save contact info
-    if recipient:
-        existing_rec = Contact.query.filter_by(name=recipient, type="recipient", office_code=office_code).first()
-        if existing_rec:
-            if holder_name:
-                existing_rec.holder_name = holder_name
-            if position:
-                existing_rec.position = position
-        else:
-            new_rec = Contact(name=recipient, type="recipient", holder_name=holder_name, position=position, office_code=office_code)
-            db.session.add(new_rec)
-    
-    if sender:
-        existing_sender = Contact.query.filter_by(name=sender, type="sender", office_code=office_code).first()
-        if not existing_sender:
-            new_sender = Contact(name=sender, type="sender", office_code=office_code)
-            db.session.add(new_sender)
-
-    db.session.add(doc)
-    db.session.commit()
-
-    if gen_name:
-        from services.onedrive import upload_file_to_share
-        if os.environ.get("ONEDRIVE_SHARE_URL"):
-            upload_success = upload_file_to_share(gen_path, gen_name, office_code=office_code)
-            try:
-                from services.onedrive import get_word_online_url
-                doc.sharepoint_url = get_word_online_url(gen_name, office_code=office_code)
-                db.session.commit()
-            except Exception:
-                pass
-            if not upload_success:
-                from services.onedrive import LAST_ERROR
-                flash(f"Error uploading to OneDrive: {LAST_ERROR}", "danger")
-
-    flash(f"تم إنشاء المستند بنجاح — الرمز: <strong>Code No {code}</strong>", "success")
-    return redirect(url_for("documents"))
-
-
-@app.route("/api/ai/regenerate", methods=["POST"])
-@login_required
-def api_ai_regenerate():
-    data = request.get_json()
-    user_email = session['user']['email']
-    result = generate_arabic_text(doc_type=data.get("doc_type", "letter"), sender=data.get("sender", ""),
-                                  recipient=data.get("recipient", ""), subject=data.get("subject", ""),
-                                  raw_draft=data.get("raw_draft", ""), user_email=user_email)
-    if result["success"]:
-        full_body = with_opening(build_full_document_text(generated_body=result["text"]))
-        return jsonify({"success": True, "body": result["text"], "full_body": full_body,
-                        "warning": result.get("warning")})
-    return jsonify({"success": False, "error": result["error"]})
-
-@app.route("/api/ai/format", methods=["POST"])
-@login_required
-def api_ai_format_document():
-    data = request.get_json()
-    user_email = session['user']['email']
-    full_body = data.get("full_body", "")
-    has_table = data.get("has_table", False)
-    has_images = data.get("has_images", False)
-    
-    from services.ai_generator import format_document_with_ai
-    result = format_document_with_ai(full_body, has_table, has_images, user_email)
-    
-    if result.get("success"):
-        return jsonify({"success": True, "full_body": result["text"]})
-    return jsonify({"success": False, "error": result.get("error", "Unknown error")})
-
+def ai_edit_text():
+    """The assistant inside the letter editor."""
+    from services.ai_writer import edit_text
+    data = request.get_json(silent=True) or {}
+    result = edit_text(str(data.get("html") or ""), str(data.get("action") or ""),
+                       str(data.get("instruction") or "").strip(), session["user"]["email"])
+    return jsonify(result)
 
 
 @app.route("/api/cleanup_previews", methods=["POST", "GET"])

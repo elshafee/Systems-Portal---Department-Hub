@@ -17,7 +17,7 @@ import re
 from docx import Document
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
-from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
+from docx.enum.text import WD_BREAK, WD_PARAGRAPH_ALIGNMENT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls
 from docx.text.paragraph import Paragraph
@@ -1178,13 +1178,13 @@ def extract_html_tables(html_text: str, start_index: int = 1):
     Excel or a web page) and replace it with a {{TABLE_N}} placeholder paragraph,
     so it is rendered as a real Word table by the existing TABLE_N mechanism.
 
-    Returns (new_html, tables) where tables is a list of row lists of cell text.
+    Returns (new_html, tables, designs) where tables is a list of row lists of cell text.
     Rows are padded so every row has the same number of cells.
     """
     from html.parser import HTMLParser
 
     if not html_text or '<table' not in html_text.lower():
-        return html_text, []
+        return html_text, [], []
 
     class _TableParser(HTMLParser):
         def __init__(self):
@@ -1243,21 +1243,24 @@ def extract_html_tables(html_text: str, start_index: int = 1):
             if depth == 0:
                 spans.append((start, m.end()))
 
-    tables, out, last = [], [], 0
+    tables, designs, out, last = [], [], [], 0
     for s, e in spans:
         parser = _TableParser()
         parser.feed(html_text[s:e])
         parser.close()
-        rows = [r for r in parser.rows if any(c for c in r)]
+        design = re.search(r'^<table\b[^>]*data-design="(\w*)"', html_text[s:e], flags=re.IGNORECASE)
+        # Pasted tables often carry empty rows; a table made in the editor may be meant to stay empty
+        rows = [r for r in parser.rows if design or any(c for c in r)]
         out.append(html_text[last:s])
         if rows:
             width = max(len(r) for r in rows)
             rows = [r + [''] * (width - len(r)) for r in rows]
             tables.append(rows)
+            designs.append(design.group(1) if design else '')
             out.append(f'<p dir="rtl" style="text-align: center;">{{{{TABLE_{start_index + len(tables) - 1}}}}}</p>')
         last = e
     out.append(html_text[last:])
-    return ''.join(out), tables
+    return ''.join(out), tables, designs
 
 
 DEFAULT_TABLE_STYLE = {
@@ -1335,18 +1338,13 @@ def replace_placeholders(input_path: str, output_path: str, replacements: dict, 
             replacements['{{BODY_TEXT}}'] = body_html = cleaned
     if body_html and '<table' in body_html.lower():
         tables_data = list(tables_data or [])
-        new_body, pasted_tables = extract_html_tables(body_html, start_index=len(tables_data) + 1)
+        new_body, pasted_tables, designs = extract_html_tables(body_html, start_index=len(tables_data) + 1)
         if pasted_tables:
             replacements = dict(replacements)
             replacements['{{BODY_TEXT}}'] = new_body
             # Design chosen in the editor; tables from the table builder keep their own
-            designs = re.findall(r'<table\b[^>]*>', body_html, flags=re.IGNORECASE)
             first = len(tables_data)
-            table_styles = (table_styles + [None] * first)[:first]
-            for tag in designs[:len(pasted_tables)]:
-                m = re.search(r'data-design="(\w+)"', tag)
-                table_styles.append(EDITOR_TABLE_DESIGNS.get(m.group(1)) if m else None)
-            kwargs['table_styles'] = table_styles
+            kwargs['table_styles'] = (table_styles + [None] * first)[:first] + [EDITOR_TABLE_DESIGNS.get(d) for d in designs]
             tables_data.extend(pasted_tables)
 
     # Images inserted straight into the editor travel inside the body as data: URLs.
@@ -1675,7 +1673,8 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                                 self.ol_counter_stack.append(0)
                             elif tag == 'ol':
                                 self.list_stack.append('ol')
-                                self.ol_counter_stack.append(1)
+                                start = attrs_dict.get('start') or '1'
+                                self.ol_counter_stack.append(int(start) if start.isdigit() else 1)
                             elif tag == 'li':
                                 self._flush_paragraph()
                                 self.in_li = True

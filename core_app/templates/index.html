@@ -172,81 +172,10 @@
         text-align: center;
     }
 
-    /* Ribbon Editor Styles */
-    .word-ribbon-toolbar {
-        background: #f8fafc;
-        border-color: #cbd5e1 !important;
-    }
-    .ribbon-btn {
-        background: #fff;
-        border-color: #cbd5e1 !important;
-        color: #334155;
-        font-size: 13px;
-        padding: 3px 8px;
-        border-radius: 4px;
-        transition: all 0.15s ease;
-    }
-    .ribbon-btn:hover {
-        background: #e2e8f0;
-        color: #0f172a;
-    }
-    .ribbon-btn:active, .ribbon-btn.active {
-        background: #cbd5e1;
-        color: #0f172a;
-    }
-    .color-swatch-btn {
-        width: 22px;
-        height: 22px;
-        border-radius: 4px;
-        border: 1px solid rgba(0,0,0,0.2);
-        padding: 0;
-        cursor: pointer;
-        display: inline-block;
-        transition: transform 0.15s ease, box-shadow 0.15s ease;
-    }
-    .color-swatch-btn:hover {
-        transform: scale(1.18);
-        box-shadow: 0 2px 5px rgba(0,0,0,0.3);
-        border-color: #000;
-        z-index: 2;
-    }
-    #richBodyEditor {
-        border-color: #cbd5e1 !important;
-        font-family: inherit;
-    }
-    #richBodyEditor:focus {
-        outline: none;
-        box-shadow: 0 0 0 3px rgba(46, 141, 228, 0.15);
-        border-color: #2e8de4 !important;
-    }
-    #richBodyEditor:empty:before {
-        content: attr(placeholder);
-        color: #94a3b8;
-        pointer-events: none;
-    }
-    #richBodyEditor h1, .a4-body h1 {
-        font-size: 15px;
-        font-weight: 700;
-        color: #1f4e79;
-        margin: 6px 0 3px 0;
-    }
-    #richBodyEditor h2, .a4-body h2 {
-        font-size: 13.5px;
-        font-weight: 700;
-        color: #1f4e79;
-        margin: 5px 0 2px 0;
-    }
-    #richBodyEditor h3, .a4-body h3 {
-        font-size: 12px;
-        font-weight: 700;
-        color: #1f4e79;
-        margin: 4px 0 2px 0;
-    }
-    #richBodyEditor ul, #richBodyEditor ol, .a4-body ul, .a4-body ol {
-        padding-right: 20px;
-        padding-left: 0;
-        margin: 4px 0;
-    }
+    .a4-body h1 { font-size: 15px; font-weight: 700; color: #1f4e79; margin: 6px 0 3px 0; }
+    .a4-body h2 { font-size: 13.5px; font-weight: 700; color: #1f4e79; margin: 5px 0 2px 0; }
+    .a4-body h3 { font-size: 12px; font-weight: 700; color: #1f4e79; margin: 4px 0 2px 0; }
+    .a4-body ul, .a4-body ol { padding-right: 20px; padding-left: 0; margin: 4px 0; }
     .modal-backdrop {
         z-index: 1050 !important;
     }
@@ -283,12 +212,24 @@
                             <input type="hidden" name="use_preview_file" id="direct_use_preview_file" value="0">
                             <input type="hidden" name="preview_hash" id="direct_preview_hash" value="">
                             {% if prefill %}
-                            <input type="hidden" name="cover_for" value="{{ prefill.cover_for }}">
+                            <input type="hidden" name="ai_model" value="{{ prefill.model }}">
+                            {% if prefill.cover_for %}<input type="hidden" name="cover_for" value="{{ prefill.cover_for }}">{% endif %}
+                            {% if prefill.ai_prompt %}<input type="hidden" name="ai_prompt" value="{{ prefill.ai_prompt }}">{% endif %}
                             <div class="alert alert-warning py-2 mb-3" dir="rtl" style="text-align:right; font-size:13.5px;">
+                                {% if prefill.cover_for %}
                                 <i class="bi bi-envelope-paper"></i>
                                 مسودة <strong>خطاب تغطية</strong> للخطاب <strong dir="ltr">{{ prefill.source_code }}</strong> كتبها الذكاء الاصطناعي ({{ prefill.model }}).
                                 راجع النص وعدّله قبل الإصدار؛ لم يُحجز رقم بعد.
                                 <a href="{{ url_for('cover_letter', doc_id=prefill.cover_for) }}">إعادة الصياغة</a>
+                                <label class="d-block mt-2 fw-bold" style="cursor:pointer;">
+                                    <input type="checkbox" name="attach_original" value="1" checked onchange="scheduleExactPreview(0)">
+                                    إرفاق الخطاب الأصلي كاملاً بعد خطاب التغطية في نفس الملف
+                                </label>
+                                {% else %}
+                                <i class="bi bi-stars"></i>
+                                مسودة كتبها الذكاء الاصطناعي ({{ prefill.model }}). راجعها قبل الإصدار، وأكمل ما بين الأقواس <span style="background:#FEF08A;">[المظللة]</span> إن وجدت؛ لم يُحجز رقم بعد.
+                                {% if prefill.remove_signature %}هذا المستند بدون توقيع المدير، ويمكن إضافته من «خيارات متقدمة».{% endif %}
+                                {% endif %}
                             </div>
                             {% endif %}
 
@@ -343,154 +284,7 @@
 
                             <div class="form-step-title"><span>2</span> نص الخطاب</div>
                             <div class="form-group mb-3">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <span></span>
-                                    <span class="text-muted small" style="font-size: 11px;"><i class="bi bi-info-circle"></i> شريط أدوات التنسيق (مثل Word)</span>
-                                </div>
-
-                                <!-- Word-style Ribbon Toolbar -->
-                                <div class="word-ribbon-toolbar border border-bottom-0 rounded-top p-1 bg-light d-flex flex-wrap align-items-center gap-1" style="border-color:#dee2e6 !important;">
-                                    <!-- Heading / Paragraph style -->
-                                    <select class="form-select form-select-sm" id="ribbonHeadingSelect" onchange="applyRibbonHeading(this.value)" style="width: auto; min-width: 140px; font-weight: 600; font-size: 12px; height: 30px;" title="نمط النص / العناوين">
-                                        <option value="p">نص عادي (Normal)</option>
-                                        <option value="h1">عنوان رئيسي (H1)</option>
-                                        <option value="h2">عنوان فرعي (H2)</option>
-                                        <option value="h3">عنوان فرعي 2 (H3)</option>
-                                    </select>
-
-                                    <div class="vr mx-1" style="height: 20px;"></div>
-
-                                    <!-- Formatting: Bold, Italic, Underline -->
-                                    <div class="btn-group btn-group-sm" role="group">
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn" onclick="execEditorCommand('bold')" onmousedown="saveCurrentSelection()" title="عريض (Bold)"><i class="bi bi-type-bold"></i></button>
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn" onclick="execEditorCommand('italic')" onmousedown="saveCurrentSelection()" title="مائل (Italic)"><i class="bi bi-type-italic"></i></button>
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn" onclick="execEditorCommand('underline')" onmousedown="saveCurrentSelection()" title="تسطير (Underline)"><i class="bi bi-type-underline"></i></button>
-                                    </div>
-
-                                    <div class="vr mx-1" style="height: 20px;"></div>
-
-                                    <!-- Font Color Dropdown -->
-                                    <div class="btn-group btn-group-sm" role="group">
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn d-flex align-items-center justify-content-center" onclick="applyTextColor(currentTextColor)" onmousedown="saveCurrentSelection()" title="تطبيق لون الخط الحالي" style="min-width: 32px;">
-                                            <span style="display:inline-flex; flex-direction:column; align-items:center; line-height:1;">
-                                                <span style="font-weight:900; font-family:'Times New Roman', serif; font-size:13px;">A</span>
-                                                <span id="ribbonTextColorIndicator" style="display:inline-block; width:13px; height:3px; background-color:#1F4E79; border-radius:1px;"></span>
-                                            </span>
-                                        </button>
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn dropdown-toggle dropdown-toggle-split px-1" data-bs-toggle="dropdown" aria-expanded="false" onmousedown="saveCurrentSelection()" title="لوحة ألوان النص">
-                                            <span class="visually-hidden">خيارات لون الخط</span>
-                                        </button>
-                                        <ul class="dropdown-menu p-2 shadow-sm" style="min-width: 200px; direction: rtl; text-align: right; z-index: 1055;">
-                                            <li class="px-2 py-1 text-muted small fw-bold" style="font-size: 11px;">ألوان الخط الشائعة:</li>
-                                            <li class="px-2 py-1">
-                                                <div class="d-flex flex-wrap gap-1 mb-2">
-                                                    <button type="button" class="color-swatch-btn" onclick="applyTextColor('#000000')" style="background-color:#000000;" title="أسود (Black)"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyTextColor('#1F4E79')" style="background-color:#1F4E79;" title="كحلي رسمي (Official Navy)"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyTextColor('#2563EB')" style="background-color:#2563EB;" title="أزرق (Blue)"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyTextColor('#DC2626')" style="background-color:#DC2626;" title="أحمر (Red)"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyTextColor('#16A34A')" style="background-color:#16A34A;" title="أخضر (Green)"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyTextColor('#D97706')" style="background-color:#D97706;" title="برتقالي / ذهبي (Orange/Gold)"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyTextColor('#7C3AED')" style="background-color:#7C3AED;" title="بنفسجي (Purple)"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyTextColor('#4B5563')" style="background-color:#4B5563;" title="رمادي (Gray)"></button>
-                                                </div>
-                                            </li>
-                                            <li><hr class="dropdown-divider my-1"></li>
-                                            <li class="px-2 py-1">
-                                                <label for="customTextColorInput" class="d-flex align-items-center justify-content-between gap-2 mb-0" style="cursor: pointer; font-size: 12px; font-weight: 600;">
-                                                    <span><i class="bi bi-palette me-1"></i> لون مخصص...</span>
-                                                    <input type="color" id="customTextColorInput" value="#1F4E79" onchange="applyTextColor(this.value)" style="width:26px; height:24px; padding:0; border:none; border-radius:4px; cursor:pointer;">
-                                                </label>
-                                            </li>
-                                            <li><hr class="dropdown-divider my-1"></li>
-                                            <li class="px-2 py-1">
-                                                <button type="button" class="btn btn-sm btn-link text-decoration-none p-0 text-muted" onclick="applyTextColor('#000000')" style="font-size: 12px;">
-                                                    <i class="bi bi-arrow-counterclockwise me-1"></i> إعادة للأسود الافتراضي
-                                                </button>
-                                            </li>
-                                        </ul>
-                                    </div>
-
-                                    <!-- Highlight / Background Color Dropdown -->
-                                    <div class="btn-group btn-group-sm" role="group">
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn d-flex align-items-center justify-content-center" onclick="applyHighlightColor(currentHighlightColor)" onmousedown="saveCurrentSelection()" title="تمييز النص (Highlight)" style="min-width: 32px;">
-                                            <span style="display:inline-flex; flex-direction:column; align-items:center; line-height:1;">
-                                                <i class="bi bi-highlighter" style="font-size: 11px;"></i>
-                                                <span id="ribbonHighlightIndicator" style="display:inline-block; width:13px; height:3px; background-color:#FEF08A; border-radius:1px;"></span>
-                                            </span>
-                                        </button>
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn dropdown-toggle dropdown-toggle-split px-1" data-bs-toggle="dropdown" aria-expanded="false" onmousedown="saveCurrentSelection()" title="خيارات لون التمييز">
-                                            <span class="visually-hidden">خيارات لون التمييز</span>
-                                        </button>
-                                        <ul class="dropdown-menu p-2 shadow-sm" style="min-width: 170px; direction: rtl; text-align: right; z-index: 1055;">
-                                            <li class="px-2 py-1 text-muted small fw-bold" style="font-size: 11px;">لون التمييز:</li>
-                                            <li class="px-2 py-1">
-                                                <div class="d-flex flex-wrap gap-1 mb-2">
-                                                    <button type="button" class="color-swatch-btn" onclick="applyHighlightColor('#FEF08A')" style="background-color:#FEF08A;" title="أصفر"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyHighlightColor('#BBF7D0')" style="background-color:#BBF7D0;" title="أخضر فاتح"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyHighlightColor('#BAE6FD')" style="background-color:#BAE6FD;" title="أزرق سماوي"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyHighlightColor('#FBCFE8')" style="background-color:#FBCFE8;" title="وردي"></button>
-                                                    <button type="button" class="color-swatch-btn" onclick="applyHighlightColor('#FED7AA')" style="background-color:#FED7AA;" title="برتقالي فاتح"></button>
-                                                </div>
-                                            </li>
-                                            <li><hr class="dropdown-divider my-1"></li>
-                                            <li class="px-2 py-1">
-                                                <button type="button" class="btn btn-sm btn-link text-decoration-none p-0 text-danger" onclick="applyHighlightColor('transparent')" style="font-size: 12px;">
-                                                    <i class="bi bi-x-circle me-1"></i> بلا تمييز
-                                                </button>
-                                            </li>
-                                        </ul>
-                                    </div>
-
-                                    <div class="vr mx-1" style="height: 20px;"></div>
-
-                                    <!-- Alignment: Right, Center, Left, Justify -->
-                                    <div class="btn-group btn-group-sm" role="group">
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn active" id="alignRightBtn" onclick="applyAlignment('right')" onmousedown="saveCurrentSelection()" title="محاذاة لليمين (Align Right)"><i class="bi bi-text-right"></i></button>
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn" id="alignCenterBtn" onclick="applyAlignment('center')" onmousedown="saveCurrentSelection()" title="توسيط (Center)"><i class="bi bi-text-center"></i></button>
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn" id="alignLeftBtn" onclick="applyAlignment('left')" onmousedown="saveCurrentSelection()" title="محاذاة لليسار (Align Left)"><i class="bi bi-text-left"></i></button>
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn" id="alignJustifyBtn" onclick="applyAlignment('justify')" onmousedown="saveCurrentSelection()" title="ضبط كشيدة (Justify)"><i class="bi bi-justify"></i></button>
-                                    </div>
-
-                                    <div class="vr mx-1" style="height: 20px;"></div>
-
-                                    <!-- Text Direction: RTL / LTR -->
-                                    <div class="btn-group btn-group-sm" role="group">
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn" id="dirRtlBtn" onclick="applyTextDirection('rtl')" onmousedown="saveCurrentSelection()" title="اتجاه النص من اليمين لليسار (Right-to-Left RTL)"><i class="bi bi-text-paragraph" style="transform: scaleX(-1); display:inline-block;"></i> <span style="font-size:10px; font-weight:bold;">RTL</span></button>
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn" id="dirLtrBtn" onclick="applyTextDirection('ltr')" onmousedown="saveCurrentSelection()" title="اتجاه النص من اليسار لليمين (Left-to-Right LTR)"><i class="bi bi-text-paragraph"></i> <span style="font-size:10px; font-weight:bold;">LTR</span></button>
-                                    </div>
-
-                                    <div class="vr mx-1" style="height: 20px;"></div>
-
-                                    <!-- Lists: Unordered & Ordered -->
-                                    <div class="btn-group btn-group-sm" role="group">
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn" onclick="execEditorCommand('insertUnorderedList')" onmousedown="saveCurrentSelection()" title="قائمة نقطية (Bullet List)"><i class="bi bi-list-ul"></i></button>
-                                        <button type="button" class="btn btn-outline-secondary ribbon-btn" onclick="execEditorCommand('insertOrderedList')" onmousedown="saveCurrentSelection()" title="قائمة رقمية (Numbered List)"><i class="bi bi-list-ol"></i></button>
-                                    </div>
-
-                                    <div class="vr mx-1" style="height: 20px;"></div>
-
-                                    <!-- Clear formatting -->
-                                    <button type="button" class="btn btn-sm btn-outline-secondary ribbon-btn" onclick="execEditorCommand('removeFormat')" onmousedown="saveCurrentSelection()" title="إزالة التنسيق"><i class="bi bi-eraser"></i></button>
-
-                                    <div class="vr mx-1" style="height: 20px;"></div>
-
-                                    <!-- Insert picture at the cursor -->
-                                    <button type="button" class="btn btn-sm btn-outline-primary ribbon-btn" onmousedown="saveCurrentSelection()" onclick="document.getElementById('editorImageInput').click()" title="إدراج صورة (Insert picture)"><i class="bi bi-image"></i> صورة</button>
-                                    <input type="file" id="editorImageInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple style="display:none" form="__none__">
-                                </div>
-
-                                <!-- Rich Editor contenteditable -->
-                                <div id="richBodyEditor" class="form-control rounded-bottom" contenteditable="true" style="min-height: 180px; max-height: 380px; overflow-y: auto; direction: rtl; text-align: right; border-top: none; font-size: 13.5px; line-height: 1.6; background: #fff;" placeholder="اكتب نص الخطاب هنا، يمكنك تنسيق العناوين والقوائم والمحاذاة، والصق الصور والجداول مباشرة"></div>
-                                <div id="editorImageBar" class="editor-image-bar" style="display:none;">
-                                    <span class="small fw-bold text-muted ms-1">حجم الصورة:</span>
-                                    <button type="button" class="btn btn-sm btn-light" data-w="144">صغير</button>
-                                    <button type="button" class="btn btn-sm btn-light" data-w="288">متوسط</button>
-                                    <button type="button" class="btn btn-sm btn-light" data-w="432">كبير</button>
-                                    <button type="button" class="btn btn-sm btn-light" data-w="576">عرض الصفحة</button>
-                                    <button type="button" class="btn btn-sm btn-outline-danger" data-act="delete" title="حذف الصورة"><i class="bi bi-trash"></i></button>
-                                </div>
-                                <div class="form-text small mt-1"><i class="bi bi-info-circle"></i> الصور: زر «صورة» أو لصق مباشر، واضغط على الصورة لتغيير حجمها.</div>
-                                <textarea class="form-control" name="full_body" id="full_body_hidden" style="display:none;" required></textarea>
+                                {% include "_editor.html" %}
                             </div>
 
                             <details class="form-fold mb-3">
@@ -945,7 +739,8 @@
 <!-- Bundled locally so the exact preview never depends on a CDN being reachable -->
 <script src="{{ url_for('static', filename='vendor/jszip-3.10.1.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/editor_images.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/editor_images.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/editor_tools.js') }}?v=2"></script>
 <script>
     // ── Exact live preview ──────────────────────────────────────────────────
     // Builds the real .docx on the server (same code as the final download) and
@@ -985,6 +780,19 @@
         });
     }
 
+    // Word ignores "even page" headers unless the document switches them on; the renderer always
+    // uses them, so page 2 would lose its letterhead. Drop them from the copy being shown.
+    async function dropUnusedEvenHeaders(blob) {
+        try {
+            const zip = await JSZip.loadAsync(blob);
+            const settings = zip.file('word/settings.xml') ? await zip.file('word/settings.xml').async('string') : '';
+            if (/<w:evenAndOddHeaders\b(?![^>]*w:val="(?:0|false|off)")/.test(settings)) return blob;
+            const xml = await zip.file('word/document.xml').async('string');
+            zip.file('word/document.xml', xml.replace(/<w:(?:header|footer)Reference\b[^>]*w:type="even"[^>]*\/>/g, ''));
+            return await zip.generateAsync({ type: 'blob' });
+        } catch (e) { return blob; }
+    }
+
     // The renderer does not understand Word's right-to-left rules, so apply them here.
     // 1) Read which tables are RTL (w:bidiVisual) from the .docx itself, in document order.
     async function readRtlTableFlags(blob) {
@@ -994,9 +802,17 @@
             const doc = new DOMParser().parseFromString(xml, 'application/xml');
             const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
             // Footer distance from the page's bottom edge (w:pgMar/@w:footer, in twentieths of a point).
-            const pgMar = doc.getElementsByTagNameNS(W, 'pgMar')[0];
-            window.__docxFooterPt = pgMar && pgMar.getAttributeNS(W, 'footer')
-                ? parseFloat(pgMar.getAttributeNS(W, 'footer')) / 20 : null;
+            // One value per rendered page: a cover letter and its attachment have different layouts.
+            const footers = []; let pages = 1;
+            Array.from(doc.getElementsByTagNameNS(W, '*')).forEach(el => {
+                if (el.localName === 'br' && el.getAttributeNS(W, 'type') === 'page') pages++;
+                if (el.localName !== 'sectPr') return;
+                const mar = Array.from(el.children).find(c => c.localName === 'pgMar');
+                const v = mar && mar.getAttributeNS(W, 'footer');
+                while (pages-- > 0) footers.push(v ? parseFloat(v) / 20 : null);
+                pages = 1;
+            });
+            window.__docxFooterPts = footers;
             // Cells marked "don't wrap" (w:noWrap), e.g. the signature lines, in document order.
             window.__docxNoWrapCells = Array.from(doc.getElementsByTagNameNS(W, 'tc')).map(tc => {
                 const tcPr = Array.from(tc.children).find(c => c.localName === 'tcPr');
@@ -1043,9 +859,10 @@
     // Word puts the footer at the footer distance from the page's bottom edge; the renderer
     // stacks it at the top of the bottom margin instead (too high). Pin it where Word puts it.
     function placeFooters(root) {
-        const footerPt = window.__docxFooterPt;
-        if (footerPt == null) return;
-        root.querySelectorAll('section.docx').forEach(sec => {
+        const footers = window.__docxFooterPts || [];
+        root.querySelectorAll('section.docx').forEach((sec, i) => {
+            const footerPt = footers[Math.min(i, footers.length - 1)];
+            if (footerPt == null) return;
             const footer = sec.querySelector(':scope > footer');
             if (!footer) return;
             const cs = getComputedStyle(sec);
@@ -1179,7 +996,7 @@
             if (!resp.ok || type.includes('json') || type.includes('html')) {
                 throw new Error('preview request failed (' + resp.status + ')');
             }
-            const blob = await resp.blob();
+            const blob = await dropUnusedEvenHeaders(await resp.blob());
             if (seq !== exactPreviewSeq) return;
             const rtlTableFlags = await readRtlTableFlags(blob);
 
@@ -1983,258 +1800,6 @@
         updateDirectTableData();
     }
 
-    // --- Ribbon Editor Functions ---
-    let savedSelectionRange = null;
-    let currentTextColor = '#1F4E79';
-    let currentHighlightColor = '#FEF08A';
-
-    function saveCurrentSelection() {
-        const editor = document.getElementById('richBodyEditor');
-        const sel = window.getSelection();
-        if (sel && sel.rangeCount > 0) {
-            const range = sel.getRangeAt(0);
-            if (editor && editor.contains(range.commonAncestorContainer)) {
-                savedSelectionRange = range.cloneRange();
-            }
-        }
-    }
-
-    function restoreSavedSelection() {
-        if (savedSelectionRange) {
-            const sel = window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(savedSelectionRange);
-        }
-    }
-
-    function execEditorCommand(cmd, val = null) {
-        const editor = document.getElementById('richBodyEditor');
-        if (!editor) return;
-        editor.focus();
-        restoreSavedSelection();
-        document.execCommand(cmd, false, val);
-        saveCurrentSelection();
-        syncEditorToHidden();
-        syncLivePreview();
-    }
-
-    function applyTextColor(color) {
-        if (!color) return;
-        currentTextColor = color;
-        const editor = document.getElementById('richBodyEditor');
-        if (!editor) return;
-        editor.focus();
-        restoreSavedSelection();
-
-        const indicator = document.getElementById('ribbonTextColorIndicator');
-        if (indicator) indicator.style.backgroundColor = color;
-        const customInput = document.getElementById('customTextColorInput');
-        if (customInput && color.startsWith('#')) customInput.value = color;
-
-        try {
-            document.execCommand('styleWithCSS', false, true);
-        } catch(e) {}
-        document.execCommand('foreColor', false, color);
-
-        saveCurrentSelection();
-        syncEditorToHidden();
-        syncLivePreview();
-    }
-
-    function applyHighlightColor(color) {
-        if (!color) return;
-        currentHighlightColor = color;
-        const editor = document.getElementById('richBodyEditor');
-        if (!editor) return;
-        editor.focus();
-        restoreSavedSelection();
-
-        const indicator = document.getElementById('ribbonHighlightIndicator');
-        if (indicator) indicator.style.backgroundColor = (color === 'transparent' ? '#ccc' : color);
-
-        try {
-            document.execCommand('styleWithCSS', false, true);
-        } catch(e) {}
-        if (color === 'transparent') {
-            document.execCommand('removeFormat', false, null);
-        } else {
-            document.execCommand('hiliteColor', false, color);
-        }
-
-        saveCurrentSelection();
-        syncEditorToHidden();
-        syncLivePreview();
-    }
-
-    function applyTextDirection(dir) {
-        const editor = document.getElementById('richBodyEditor');
-        if (!editor) return;
-        editor.focus();
-        restoreSavedSelection();
-
-        const isRtl = (dir === 'rtl');
-        const defaultAlign = isRtl ? 'right' : 'left';
-        editor.setAttribute('dir', dir);
-        editor.style.direction = dir;
-
-        const sel = window.getSelection();
-        let affected = false;
-
-        if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
-            const range = sel.getRangeAt(0);
-            const blocks = editor.querySelectorAll('p, div, h1, h2, h3, h4, ul, ol, li');
-            blocks.forEach(b => {
-                if (range.intersectsNode(b)) {
-                    b.setAttribute('dir', dir);
-                    b.style.direction = dir;
-                    if (!b.style.textAlign || (isRtl && b.style.textAlign === 'left') || (!isRtl && b.style.textAlign === 'right')) {
-                        b.style.textAlign = defaultAlign;
-                    }
-                    affected = true;
-                }
-            });
-        }
-
-        if (!affected) {
-            let node = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).commonAncestorContainer : null;
-            let targetBlock = null;
-            while (node && node !== editor) {
-                if (node.nodeType === 1 && ['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI'].includes(node.tagName)) {
-                    targetBlock = node;
-                    break;
-                }
-                node = node.parentNode;
-            }
-
-            if (targetBlock) {
-                targetBlock.setAttribute('dir', dir);
-                targetBlock.style.direction = dir;
-                targetBlock.style.textAlign = defaultAlign;
-            } else {
-                const blocks = editor.querySelectorAll('p, div, h1, h2, h3, h4, ul, ol, li');
-                if (blocks.length > 0) {
-                    blocks.forEach(b => {
-                        b.setAttribute('dir', dir);
-                        b.style.direction = dir;
-                        if (!b.style.textAlign || (isRtl && b.style.textAlign === 'left') || (!isRtl && b.style.textAlign === 'right')) {
-                            b.style.textAlign = defaultAlign;
-                        }
-                    });
-                } else if (editor.innerHTML.trim()) {
-                    editor.innerHTML = `<p dir="${dir}" style="text-align: ${defaultAlign};">${editor.innerHTML.trim()}</p>`;
-                }
-                editor.style.textAlign = defaultAlign;
-            }
-        }
-
-        // Update button states
-        const rtlBtn = document.getElementById('dirRtlBtn');
-        const ltrBtn = document.getElementById('dirLtrBtn');
-        if (rtlBtn && ltrBtn) {
-            if (isRtl) {
-                rtlBtn.classList.add('active');
-                ltrBtn.classList.remove('active');
-            } else {
-                ltrBtn.classList.add('active');
-                rtlBtn.classList.remove('active');
-            }
-        }
-
-        updateAlignButtons(defaultAlign);
-
-        saveCurrentSelection();
-        syncEditorToHidden();
-        syncLivePreview();
-    }
-
-    function applyAlignment(align) {
-        const editor = document.getElementById('richBodyEditor');
-        if (!editor) return;
-        editor.focus();
-        restoreSavedSelection();
-
-        const cmdMap = {
-            'right': 'justifyRight',
-            'center': 'justifyCenter',
-            'left': 'justifyLeft',
-            'justify': 'justifyFull'
-        };
-        try {
-            document.execCommand('styleWithCSS', false, true);
-        } catch(e) {}
-        if (cmdMap[align]) {
-            document.execCommand(cmdMap[align], false, null);
-        }
-
-        const sel = window.getSelection();
-        let node = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).commonAncestorContainer : null;
-        let targetBlock = null;
-        while (node && node !== editor) {
-            if (node.nodeType === 1 && ['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI'].includes(node.tagName)) {
-                targetBlock = node;
-                break;
-            }
-            node = node.parentNode;
-        }
-        if (targetBlock) {
-            targetBlock.style.textAlign = align;
-        } else {
-            editor.style.textAlign = align;
-            const blocks = editor.querySelectorAll('p, div, h1, h2, h3, h4, ul, ol, li');
-            blocks.forEach(b => { b.style.textAlign = align; });
-        }
-
-        updateAlignButtons(align);
-        saveCurrentSelection();
-        syncEditorToHidden();
-        syncLivePreview();
-    }
-
-    function updateAlignButtons(align) {
-        const btnMap = {
-            'right': 'alignRightBtn',
-            'center': 'alignCenterBtn',
-            'left': 'alignLeftBtn',
-            'justify': 'alignJustifyBtn'
-        };
-        Object.keys(btnMap).forEach(k => {
-            const b = document.getElementById(btnMap[k]);
-            if (b) {
-                if (k === align) b.classList.add('active');
-                else b.classList.remove('active');
-            }
-        });
-    }
-
-    function applyRibbonHeading(val) {
-        const editor = document.getElementById('richBodyEditor');
-        if (!editor) return;
-        editor.focus();
-        restoreSavedSelection();
-        if (val === 'p') {
-            document.execCommand('formatBlock', false, '<p>');
-        } else {
-            document.execCommand('formatBlock', false, `<${val}>`);
-        }
-        saveCurrentSelection();
-        syncEditorToHidden();
-        syncLivePreview();
-    }
-
-    function syncEditorToHidden() {
-        const editor = document.getElementById('richBodyEditor');
-        const hidden = document.getElementById('full_body_hidden');
-        if (editor && hidden) {
-            let html = editor.innerHTML.trim();
-            const edDir = editor.getAttribute('dir') || (editor.style.direction || 'rtl');
-            const edAlign = editor.style.textAlign || (edDir === 'rtl' ? 'right' : 'left');
-            if (html && !html.startsWith('<p') && !html.startsWith('<div') && !html.startsWith('<h') && !html.startsWith('<ul') && !html.startsWith('<ol')) {
-                html = `<p dir="${edDir}" style="text-align: ${edAlign};">${html}</p>`;
-            }
-            hidden.value = html;
-        }
-    }
-
     function setBodyContent(content) {
         const editor = document.getElementById('richBodyEditor');
         const hidden = document.getElementById('full_body_hidden');
@@ -2242,40 +1807,13 @@
         if (hidden) hidden.value = content;
         if (editor) {
             if (!content.includes('<p') && !content.includes('<div') && !content.includes('<h1') && !content.includes('<ul') && !content.includes('<ol')) {
-                editor.innerHTML = content.split('\n').map(l => `<p dir="rtl" style="text-align: right;">${l || '<br>'}</p>`).join('');
+                editor.innerHTML = content.split(/\n+/).map(l => `<p dir="rtl" style="text-align: right;">${l || '<br>'}</p>`).join('');
             } else {
                 editor.innerHTML = content;
                 if (window.embedPastedImages) embedPastedImages();   // shrink big pictures
             }
         }
         syncLivePreview();
-    }
-
-    const richEditorEl = document.getElementById('richBodyEditor');
-    if (richEditorEl) {
-        richEditorEl.addEventListener('input', () => {
-            syncEditorToHidden();
-            syncLivePreview();
-        });
-        richEditorEl.addEventListener('keyup', () => {
-            saveCurrentSelection();
-            syncEditorToHidden();
-            syncLivePreview();
-        });
-        richEditorEl.addEventListener('mouseup', () => {
-            saveCurrentSelection();
-        });
-        richEditorEl.addEventListener('blur', () => {
-            syncEditorToHidden();
-            syncLivePreview();
-        });
-        richEditorEl.addEventListener('paste', () => {
-            setTimeout(() => {
-                saveCurrentSelection();
-                syncEditorToHidden();
-                syncLivePreview();
-            }, 10);
-        });
     }
 
     // --- Image Upload & Size Functions ---
@@ -2555,6 +2093,10 @@
         });
         document.getElementById('richBodyEditor').innerHTML = PREFILL.body;
         syncEditorToHidden();
+        window.addEventListener('load', () => ['remove_header_table', 'remove_signature'].forEach(id => {
+            const box = document.getElementById(id);
+            if (PREFILL[id] && box) { box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); }
+        }));
     }
     (function prefillOpening() {
         const editor = document.getElementById('richBodyEditor');

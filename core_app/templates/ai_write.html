@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}AI Writer — {{ SYSTEM_OFFICE_CODE }}{% endblock %}
+{% block page_title %}AI Writer{% endblock %}
+{% block page_subtitle %}اكتب أي مستند بالذكاء الاصطناعي{% endblock %}
+
+{% block content %}
+<style>
+  .aiw { max-width:860px; margin:0 auto; direction:rtl; text-align:right; }
+  .aiw h2 { font-size:24px; font-weight:800; color:#0f2744; margin:0 0 6px; }
+  .aiw .lead-text { color:#64748b; font-size:14.5px; margin-bottom:20px; }
+  .aiw-box { background:#fff; border:1px solid #cbd5e1; border-radius:14px; padding:18px; }
+  .aiw-box:focus-within { border-color:#C29532; }
+  .aiw textarea.main { width:100%; border:0; outline:0; resize:vertical; min-height:150px; font-size:16px; line-height:1.8; color:#0f172a; }
+  .aiw-opts { display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-top:1px solid #e8edf3; padding-top:14px; }
+  .aiw-opts select { height:38px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; padding:0 10px; font-size:13.5px; }
+  .aiw-go { margin-inline-start:auto; }
+  .aiw-label { font-weight:700; color:#0f2744; font-size:14px; margin:22px 0 10px; }
+  .aiw-types { display:flex; flex-wrap:wrap; gap:8px; }
+  .aiw-types label { cursor:pointer; margin:0; }
+  .aiw-types input { position:absolute; opacity:0; }
+  .aiw-types span { display:inline-flex; gap:7px; align-items:center; padding:8px 14px; border:1px solid #cbd5e1; border-radius:9px; background:#fff; font-size:13.5px; font-weight:600; color:#334155; }
+  .aiw-types span:hover { border-color:#64748b; }
+  .aiw-types input:checked + span { background:#0f2744; border-color:#0f2744; color:#fff; }
+  .aiw-types input:focus-visible + span { outline:2px solid #2563eb; outline-offset:2px; }
+  .aiw-ex { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:8px; }
+  .aiw-ex button { text-align:right; border:1px solid #e2e8f0; border-radius:10px; background:#fff; padding:11px 14px; font-size:13.5px; line-height:1.7; color:#475569; }
+  .aiw-ex button:hover { border-color:#C29532; color:#0f2744; }
+  .aiw details { margin-top:14px; background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:0 16px; }
+  .aiw summary { padding:12px 0; font-weight:700; color:#0f2744; font-size:14px; cursor:pointer; }
+  .aiw details[open] { padding-bottom:16px; }
+</style>
+
+<form method="POST" enctype="multipart/form-data" class="aiw" id="aiw-form">
+  <h2>ماذا تريد أن تكتب؟</h2>
+  <p class="lead-text">اشرح المطلوب بأي أسلوب، ولو بنقاط أو بالعامية. ستراجع النص وتعدّله في المحرر قبل إصداره.</p>
+
+  {% if not providers %}
+  <div class="alert alert-warning">لا يوجد مفتاح للذكاء الاصطناعي في حسابك. <a href="{{ url_for('settings_page') }}">أضف مفتاحاً من الإعدادات</a> أولاً.</div>
+  {% endif %}
+
+  <div class="aiw-box">
+    <textarea class="main" name="prompt" id="aiw-prompt" required maxlength="8000" aria-label="وصف المستند"
+      placeholder="مثال: تقرير عن دورة تدريبية في الذكاء الاصطناعي، حضرها 40 طالباً لمدة 3 أيام، مع جدول بالمحاور والتوصيات">{{ form.prompt }}</textarea>
+    <div class="aiw-opts">
+      <select name="language" aria-label="اللغة">{% for k, v in languages.items() %}<option value="{{ k }}" {{ 'selected' if form.language == k }}>{{ v[0] }}</option>{% endfor %}</select>
+      <select name="length" aria-label="الطول">{% for k, v in lengths.items() %}<option value="{{ k }}" {{ 'selected' if form.length == k }}>الطول: {{ v[0] }}</option>{% endfor %}</select>
+      <select name="tone" aria-label="الأسلوب">{% for k, v in tones.items() %}<option value="{{ k }}" {{ 'selected' if form.tone == k }}>{{ v }}</option>{% endfor %}</select>
+      {% if providers|length > 1 %}
+      <select name="provider" aria-label="مزود الذكاء الاصطناعي"><option value="">أي مزود متاح</option>{% for p in providers %}<option {{ 'selected' if form.provider == p }}>{{ p }}</option>{% endfor %}</select>
+      {% endif %}
+      <button type="submit" class="btn-primary-custom aiw-go" id="aiw-go" {{ 'disabled' if not providers }}><i class="bi bi-stars"></i> اكتب المستند</button>
+    </div>
+  </div>
+
+  <div class="aiw-label">نوع المستند</div>
+  <div class="aiw-types">
+    {% for k, t in types.items() %}
+    <label><input type="radio" name="doc_type" value="{{ k }}" {{ 'checked' if form.doc_type == k }}><span><i class="bi bi-{{ t.icon }}"></i>{{ t.label }}</span></label>
+    {% endfor %}
+  </div>
+
+  <details {{ 'open' if form.reference }}>
+    <summary>مادة مرجعية (اختياري)</summary>
+    <p class="small text-muted">ملف أو نص يستند إليه الذكاء الاصطناعي، مثل تقرير سابق أو بيانات أو خطاب تريد الرد عليه.</p>
+    <input type="file" name="reference_file" class="form-control mb-2" accept=".docx,.pdf,.txt,.md,.csv" aria-label="ملف مرجعي">
+    <textarea name="reference" class="form-control" rows="4" placeholder="أو الصق النص هنا" aria-label="نص مرجعي">{{ form.reference }}</textarea>
+  </details>
+  <details id="aiw-to" {{ 'open' if form.recipient or form.holder_name }}>
+    <summary>المرسل إليه (للخطابات، ويمكن إكماله لاحقاً)</summary>
+    <div class="row g-2">
+      <div class="col-12"><input class="form-control" name="recipient" list="aiw-contacts" value="{{ form.recipient }}" placeholder="الجهة: مكتب السيد الأستاذ الدكتور/ عميد كلية الهندسة" aria-label="الجهة"></div>
+      <div class="col-md-6"><input class="form-control" name="holder_name" value="{{ form.holder_name }}" placeholder="الاسم" aria-label="الاسم"></div>
+      <div class="col-md-6"><input class="form-control" name="position" value="{{ form.position }}" placeholder="الصفة" aria-label="الصفة"></div>
+    </div>
+    <datalist id="aiw-contacts">{% for c in contacts %}<option value="{{ c.name }}"></option>{% endfor %}</datalist>
+  </details>
+
+  <div class="aiw-label">أمثلة للبدء</div>
+  <div class="aiw-ex">
+    <button type="button" data-type="request">طلب موافقة على شراء أجهزة حاسب للمعمل، مع جدول بالأصناف والكميات</button>
+    <button type="button" data-type="minutes">محضر اجتماع لجنة المعامل: مناقشة الصيانة وتوزيع المسؤوليات والمواعيد</button>
+    <button type="button" data-type="plan">مقترح ورشة عمل في الذكاء الاصطناعي للطلاب مع جدول زمني وموارد مطلوبة</button>
+    <button type="button" data-type="certificate">شهادة شكر وتقدير لمهندس على جهوده في تنظيم المؤتمر العلمي</button>
+  </div>
+  <p class="small text-muted mt-3">يُرسل ما تكتبه والمادة المرجعية إلى مزود الذكاء الاصطناعي المضاف في إعداداتك. تجنب البيانات السرية.</p>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const aiwForm = document.getElementById('aiw-form'), aiwGo = document.getElementById('aiw-go'), aiwLabel = aiwGo.innerHTML;
+  const aiwContacts = {{ contacts|tojson }};
+  document.querySelectorAll('.aiw-ex button').forEach(b => b.addEventListener('click', () => {
+    const t = document.getElementById('aiw-prompt'); t.value = b.textContent.trim(); t.focus();
+    aiwForm.querySelector(`[name=doc_type][value=${b.dataset.type}]`).checked = true;
+    scrollTo({ top: 0, behavior: 'smooth' });
+  }));
+  aiwForm.recipient.addEventListener('change', e => {
+    const c = aiwContacts.find(x => x.name === e.target.value); if (!c) return;
+    if (!aiwForm.holder_name.value) aiwForm.holder_name.value = c.holder_name;
+    if (!aiwForm.position.value) aiwForm.position.value = c.position;
+  });
+  aiwForm.addEventListener('submit', () => {
+    aiwGo.disabled = true;
+    aiwGo.innerHTML = '<span class="spinner-border spinner-border-sm"></span> جارٍ الكتابة…';
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) { aiwGo.disabled = false; aiwGo.innerHTML = aiwLabel; } });
+</script>
+{% endblock %}
