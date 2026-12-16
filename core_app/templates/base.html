@@ -877,6 +877,9 @@
         class="{{ 'active' if request.endpoint and request.endpoint.startswith('ai_') else '' }}">
         <i class="bi bi-stars"></i> AI Content Generator
       </a>
+      <a href="{{ url_for('stamp') }}" class="{{ 'active' if request.endpoint == 'stamp' else '' }}">
+        <i class="bi bi-upc-scan"></i> Number Scanned PDF
+      </a>
       <a href="{{ url_for('documents') }}" class="{{ 'active' if request.endpoint == 'documents' else '' }}">
         <i class="bi bi-folder2-open"></i> {{ SYSTEM_OFFICE_CODE }} Document Manager
       </a>

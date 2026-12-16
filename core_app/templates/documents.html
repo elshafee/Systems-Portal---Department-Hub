@@ -135,6 +135,9 @@
               <i class="bi bi-hash" style="font-size:11px;"></i>
               Code No {{ doc.full_code }}
             </span>
+            {% if doc.doc_type == 'scanned' %}
+            <div style="font-size:11px;color:#475569;margin-top:3px;"><i class="bi bi-upc-scan"></i> مستند ممسوح ضوئياً</div>
+            {% endif %}
             {% if cover_for.get(doc.id) %}
             <div style="font-size:11px;color:#8a6a12;margin-top:3px;" title="Cover letter"><i class="bi bi-envelope-paper"></i> خطاب تغطية لـ {{ cover_for[doc.id].code }}</div>
             {% endif %}
@@ -149,7 +152,7 @@
             title="{{ doc.filename }}">
             <div style="font-weight:600;color:#0f2744;">{{ doc.file_title or doc.filename }}</div>
             {% if doc.file_title %}
-            <div style="color:#6b7a8f;font-size:11px;"><i class="bi bi-file-earmark-word"
+            <div style="color:#6b7a8f;font-size:11px;"><i class="bi bi-file-earmark-{{ 'pdf' if doc.doc_type == 'scanned' else 'word' }}"
                 style="color:#1a5fa8;margin-right:2px;"></i>{{ doc.filename }}</div>
             {% endif %}
           </td>
@@ -158,6 +161,9 @@
             {% if doc.generated_filename %}
             <i class="bi bi-file-earmark-check" style="color:#1a7a4a;margin-right:4px;"></i>
             {{ doc.generated_filename }}
+            {% elif doc.doc_type == 'scanned' %}
+            <i class="bi bi-file-earmark-pdf" style="color:#c0392b;margin-right:4px;"></i>
+            {{ doc.generated_pdf_filename }}
             {% else %}
             <span style="color:#ccc;">—</span>
             {% endif %}
@@ -232,6 +238,16 @@
                 </a>
                 {% endif %}
               {% endif %}
+              {% if doc.doc_type == 'scanned' and (doc.status == 'approved' or is_admin) %}
+              <a href="{{ url_for('view_pdf', doc_id=doc.id) }}" class="action-btn" style="color:#c0392b;" target="_blank" rel="noopener"
+                title="عرض المستند المرقّم (View PDF)">
+                <i class="bi bi-file-earmark-pdf"></i>
+              </a>
+              <a href="{{ url_for('download_pdf', doc_id=doc.id) }}" class="action-btn" style="color:#1a5fa8;"
+                title="تحميل المستند المرقّم (Download .pdf)">
+                <i class="bi bi-download"></i>
+              </a>
+              {% endif %}
               <!-- Upload Final (for Reserved) -->
               {% if doc.doc_type == 'reserved' %}
               <button type="button" class="action-btn" style="color:#1a5fa8;" title="Upload Final Document"
@@ -266,14 +282,14 @@
               </form>
               {% endif %}
               <!-- AI cover letter to the dean / president -->
-              {% if doc.doc_type != 'reserved' and (doc.status == 'approved' or is_admin) %}
+              {% if doc.doc_type not in ('reserved', 'scanned') and (doc.status == 'approved' or is_admin) %}
               <a href="{{ url_for('cover_letter', doc_id=doc.id) }}" class="action-btn" style="color:#8a6a12; border-color:#e6d3a0; background:#fdf8ea;"
                 title="إنشاء خطاب تغطية بالذكاء الاصطناعي (AI cover letter)">
                 <i class="bi bi-envelope-paper"></i>
               </a>
               {% endif %}
               <!-- Edit -->
-              <a href="{{ url_for('edit', doc_id=doc.id) }}" class="action-btn" title="Edit serial number">
+              <a href="{{ url_for('edit', doc_id=doc.id) }}" class="action-btn" title="{{ 'تعديل الرقم أو مكانه (Edit number or position)' if doc.doc_type == 'scanned' else 'Edit serial number' }}">
                 <i class="bi bi-pencil"></i>
               </a>
               <!-- Delete -->

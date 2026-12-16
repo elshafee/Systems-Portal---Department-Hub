@@ -31,6 +31,16 @@ def get_next_serial(month: int, year: int, office_code: str = None) -> int:
     return (last.serial_number + 1) if last else 1
 
 
+def serial_taken(serial: int, month: int, year: int, office_code: str, exclude_id: int = None) -> bool:
+    """True when another document of this office already has the number in that month."""
+    codes = ['CSED', 'HUEED'] if office_code.upper() in ('CSED', 'HUEED', 'ENG.CSED') else [office_code]
+    query = Document.query.filter(Document.office_code.in_(codes), Document.month == month,
+                                  Document.year == year, Document.serial_number == serial)
+    if exclude_id:
+        query = query.filter(Document.id != exclude_id)
+    return query.first() is not None
+
+
 def build_full_code(serial: int, month: int, year: int, office_code: str = None, day: int = None) -> str:
     """
     Builds the formatted document code string.
