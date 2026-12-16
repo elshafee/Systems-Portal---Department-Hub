@@ -1757,8 +1757,11 @@
     document.addEventListener('DOMContentLoaded', ensureTableDesignPanels);
 
     function removeTableBuilder(btn) {
-        btn.closest('.dynamic-table-container').remove();
+        const box = btn.closest('.dynamic-table-container'), all = [...document.querySelectorAll('.dynamic-table-container')];
+        dropMarker('TABLE', all.indexOf(box) + 1, all.length);
+        box.remove();
         updateTableLabels();
+        tablesChanged();
     }
 
     function populateExtractedTables(tablesData) {
@@ -1797,7 +1800,7 @@
             });
             tbody.innerHTML = tableHtml;
         });
-        updateDirectTableData();
+        tablesChanged();
     }
 
     function setBodyContent(content) {
@@ -1886,16 +1889,64 @@
     }
 
     function removeImageUpload(btn) {
-        btn.closest('.image-upload-row').remove();
+        const row = btn.closest('.image-upload-row'), rows = [...document.querySelectorAll('#image-uploads-container .image-upload-row')];
+        dropMarker('IMAGE', rows.indexOf(row) + 1, rows.length);
+        row.remove();
+        syncEditorToHidden();
+        syncLivePreview();
         updateImageLabels();
         updateImageSizes();
         syncLivePreview();
     }
 
+    // A table or picture prepared in the lists below appears in the letter where its marker
+    // ({{ '{{' }}TABLE_1{{ '}}' }}) stands. Without a marker it would be left out, so one is added automatically.
+    const markerTag = (kind, n) => '{' + '{' + kind + '_' + n + '}' + '}';
+    function markerNodes(tag) {
+        const w = document.createTreeWalker(document.getElementById('richBodyEditor'), NodeFilter.SHOW_TEXT), out = [];
+        while (w.nextNode()) if (w.currentNode.data.includes(tag)) out.push(w.currentNode);
+        return out;
+    }
+    function removeMarker(tag) {
+        const nodes = markerNodes(tag);
+        nodes.forEach(n => {
+            const block = n.parentElement.closest('#richBodyEditor > *');
+            n.data = n.data.split(tag).join('');
+            if (block && !block.textContent.trim() && !block.querySelector('img, table, hr')) block.remove();
+        });
+        return nodes.length > 0;
+    }
+    function ensureMarker(tag) {
+        if (markerNodes(tag).length) return false;
+        const editor = document.getElementById('richBodyEditor');
+        const p = document.createElement('p');
+        p.dir = 'rtl'; p.style.textAlign = 'center'; p.textContent = tag;
+        const last = editor.lastElementChild;
+        if (last && last.tagName === 'P' && !last.textContent.trim() && !last.querySelector('img')) last.before(p);
+        else editor.append(p);
+        return true;
+    }
+    // Keep markers in step with the tables: filled table -> marker, emptied table -> no marker
+    function tablesChanged() {
+        updateDirectTableData();
+        JSON.parse(document.getElementById('direct_table_data_hidden').value).forEach((rows, i) =>
+            rows.length ? ensureMarker(markerTag('TABLE', i + 1)) : removeMarker(markerTag('TABLE', i + 1)));
+        syncEditorToHidden();
+        syncLivePreview();
+    }
+    // Item `n` of a list was deleted: drop its marker and renumber the ones after it
+    function dropMarker(kind, n, oldCount) {
+        removeMarker(markerTag(kind, n));
+        for (let i = n + 1; i <= oldCount; i++)
+            markerNodes(markerTag(kind, i)).forEach(t => { t.data = t.data.split(markerTag(kind, i)).join(markerTag(kind, i - 1)); });
+    }
+
     function insertPlaceholder(tag) {
         const editor = document.getElementById('richBodyEditor');
         if (!editor) return;
+        removeMarker(tag);            // the button moves it to the cursor, never makes a second copy
         editor.focus();
+        restoreSavedSelection();
 
         const sel = window.getSelection();
         if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
@@ -1969,10 +2020,22 @@
         });
     }
 
+    document.getElementById('image-uploads-container')?.addEventListener('change', e => {
+        if (e.target.type !== 'file') return;
+        const n = [...document.querySelectorAll('#image-uploads-container .image-upload-row')].indexOf(e.target.closest('.image-upload-row')) + 1;
+        e.target.files.length ? ensureMarker(markerTag('IMAGE', n)) : removeMarker(markerTag('IMAGE', n));
+        syncEditorToHidden();
+        syncLivePreview();
+    });
     const tableContainerEl = document.getElementById('table-builders-container');
     if (tableContainerEl) {
-        tableContainerEl.addEventListener('input', updateDirectTableData);
-        tableContainerEl.addEventListener('change', updateDirectTableData);
+        tableContainerEl.addEventListener('input', tablesChanged);
+        tableContainerEl.addEventListener('change', tablesChanged);
+        // add / delete / clear buttons; "insert in text" places its marker itself
+        tableContainerEl.addEventListener('click', e => {
+            const b = e.target.closest('button');
+            if (b && !b.classList.contains('table-label')) setTimeout(tablesChanged, 0);
+        });
     }
 
     // Live Preview Sync
