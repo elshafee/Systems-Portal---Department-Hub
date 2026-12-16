@@ -1117,6 +1117,41 @@ def apply_letter_typography(doc, has_fixed_lines=True):
             p.paragraph_format.space_before = Pt(ADDRESSEE_SPACE_PT)
             break
 
+    # 5. One centre line: addressee, position, greeting and closing on the middle of the text area
+    #    (the ESSIC template indents the addressee, which pushed it off centre)
+    start = next((i for i, p in enumerate(paras) if p.text.strip(' \u202a\u202b\u202c').startswith('عناية')), None)
+    end = next((i for i, p in enumerate(paras) if 'تحية طيبة' in p.text), None)
+    block = paras[start:end + 1] if start is not None and end is not None and start <= end <= start + 4 else []
+    for p in block + ([closing] if closing is not None else []):
+        pPr = p._p.get_or_add_pPr()
+        for ind in pPr.findall(qn('w:ind')):
+            pPr.remove(ind)
+        # explicit zeros: the paragraph style may carry an indent of its own
+        pPr.insert_element_before(parse_xml(f'<w:ind {nsdecls("w")} w:left="0" w:right="0" w:firstLine="0"/>'),
+                                  'w:contextualSpacing', 'w:mirrorIndents', 'w:suppressOverlap', 'w:jc',
+                                  'w:textDirection', 'w:textAlignment', 'w:textboxTightWrap', 'w:outlineLvl',
+                                  'w:divId', 'w:cnfStyle', 'w:rPr', 'w:sectPr', 'w:pPrChange')
+        apply_p_dir_and_align(p, 'rtl', 'center')
+        for run in reversed(p.runs):           # trailing spaces count in a centred line
+            run_text = run.text.rstrip(' ')
+            if run_text != run.text:
+                run.text = run_text
+            if run_text:
+                break
+
+
+def fit_essic_sender_table(doc):
+    """The ESSIC sender table is wider than the text area: bring it back between the margins."""
+    for t in doc.tables:
+        text = re.sub(r'[\u0640\s]', '', ' '.join(c.text for r in t.rows for c in r.cells))
+        if is_body_table(t) or len(t.rows) != 3 or len(t.columns) != 2 or 'الراسل' not in text:
+            continue
+        cols = t._element.xpath('./w:tblGrid/w:gridCol')
+        width, label = _text_width_dxa(doc), int(cols[1].get(qn('w:w')))
+        cols[0].set(qn('w:w'), str(width - label))       # the label column keeps its width
+        _fit_table_to_text_width(t, width)
+        return
+
 
 def _has_visual(p):
     """True if a text-less paragraph holds an inserted picture."""
@@ -2369,6 +2404,8 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
         polish_vice_dean_letter(doc)
     elif "aie" in (input_path or "").lower():
         polish_aie_letter(doc)
+    elif "essic" in (input_path or "").lower():
+        fit_essic_sender_table(doc)
     apply_letter_typography(doc, has_fixed_lines=not remove_header_table)
 
     doc.save(output_path)
