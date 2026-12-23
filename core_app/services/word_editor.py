@@ -1087,6 +1087,13 @@ def apply_letter_typography(doc, has_fixed_lines=True):
         for r in part.iter(qn('w:r')):
             _set_run_font(Run(r, None))
 
+    # The templates' own tables (logos, sender, signature) carry a light blue table fill: remove it.
+    # Tables the user added keep their colours.
+    for t in doc.tables:
+        if not is_body_table(t):
+            for shd in t._element.xpath('./w:tblPr/w:shd | ./w:tr/w:tblPrEx/w:shd'):
+                shd.getparent().remove(shd)
+
     # 2. Signature in bold
     for t in _signature_tables(doc):
         for r in t._element.iter(qn('w:r')):
