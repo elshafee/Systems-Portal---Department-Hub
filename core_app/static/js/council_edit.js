@@ -5,15 +5,16 @@
   let topics = C.data.topics, members = C.data.members, signers = C.data.signers, pending = 0;
 
   const say = (text, bad) => { $('saveNote').textContent = text ? '· ' + text : ''; $('saveNote').classList.toggle('err', !!bad); };
-  async function api(path, body) {
-    const file = body instanceof FormData;
+  // quiet: saving while typing only says so beside the title
+  async function api(path, body, quiet) {
+    const file = body instanceof FormData, done = quiet === 'silent' ? null : quiet ? say('جارٍ الحفظ…') : Loading.start();
     pending++;
     try {
       const r = await fetch(`/api/council/${C.data.id}/${path}`, { method: 'POST', body: file ? body : JSON.stringify(body), headers: file ? {} : { 'Content-Type': 'application/json' } });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(out.error || (r.status === 413 ? 'الملف أكبر من المسموح.' : 'تعذر الحفظ. تحقق من الاتصال ثم حاول مرة أخرى.'));
       return out;
-    } finally { pending--; }
+    } finally { pending--; done?.(); }
   }
   async function topicAction(body) {
     try { const out = await api('topics', body); topics = out.topics; drawTopics(); say('حُفظ'); return out; } catch (e) { say(e.message, true); return null; }
@@ -26,6 +27,7 @@
     tabs.forEach(b => { const on = b.dataset.tab === name; b.setAttribute('aria-selected', on); $('tab-' + b.dataset.tab).hidden = !on; });
     history.replaceState(null, '', '#' + name);
     if (name === 'minutes') drawMinutes();
+    if (name === 'invites') window.councilInvites?.open();
   }
   tabs.forEach(b => b.onclick = () => openTab(b.dataset.tab));
 
@@ -82,7 +84,7 @@
   $('addTopic').onclick = () => editTopic(null); $('tdCancel').onclick = () => $('topicDialog').close();
   $('topicDialog').addEventListener('cancel', e => { if (saving) e.preventDefault(); });
   $('topicForm').onsubmit = async e => {
-    e.preventDefault(); if (saving) return; saving = true; $('tdSave').disabled = true; $('tdError').textContent = '';
+    e.preventDefault(); if (saving) return; saving = true; $('tdSave').disabled = true; const done = Loading.start($('tdSave')); $('tdError').textContent = '';
     try {
       const out = await api('topics', { action: editing ? 'edit' : 'add', id: editing?.id, title: $('tTitle').value, decision: $('tDecision').value, section: $('tSection').value });
       topics = out.topics; editing = topics.find(t => t.id === (editing?.id || out.id)); drawTopics();
@@ -93,7 +95,7 @@
       }
       $('topicDialog').close(); say('حُفظ');
     } catch (err) { $('tdError').textContent = err.message; drawAttached(); }
-    saving = false; $('tdSave').disabled = false;
+    saving = false; $('tdSave').disabled = false; done();
   };
   $('attachFile').onchange = e => {
     $('tdError').textContent = '';
@@ -106,6 +108,7 @@
   let timer, asked = 0;
   async function findDocuments() {
     const mine = ++asked;
+    if ($('found').hidden) { $('found').hidden = false; $('found').replaceChildren(Loading.note('جارٍ البحث…')); }
     try {
       const r = await fetch(`/api/council/${C.data.id}/documents?` + new URLSearchParams({ q: $('docSearchBox').value }));
       const list = (await r.json()).documents; if (mine !== asked) return;
@@ -126,7 +129,7 @@
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     if (f.size > C.maxFile) return say('الملف أكبر من المسموح.', true);
     if (topics.length && !confirm('ستُضاف موضوعات الملف بعد الموضوعات الحالية. متابعة؟')) return;
-    const form = new FormData(); form.set('file', f); say('جارٍ القراءة…');
+    const form = new FormData(); form.set('file', f); say('جارٍ قراءة الملف…');
     try { const out = await api('import', form); topics = out.topics; members = out.members; drawTopics(); drawMembers(); say(`أُضيف ${out.added} موضوعاً${out.people ? ` و${out.people} عضواً` : ''}. راجعها قبل العرض.`); } catch (err) { say(err.message, true); }
   };
 
@@ -138,7 +141,7 @@
   const saveDetails = later(async () => {
     const body = { signers, with_skipped: $('withSkipped').checked, show_votes: $('showVotes').checked };
     for (const k of ['council_name', 'number', 'academic_year', 'date', 'time', 'opening', 'dean', 'chair']) body[k] = form[k].value;
-    try { const out = await api('details', body); form.opening.placeholder = out.auto_opening; topics = out.topics; drawTopics(); $('headNo').textContent = body.number; say('حُفظ'); } catch (e) { say(e.message, true); }
+    try { const out = await api('details', body, true); form.opening.placeholder = out.auto_opening; topics = out.topics; drawTopics(); $('headNo').textContent = body.number; say('حُفظ'); } catch (e) { say(e.message, true); }
   });
   $('details').oninput = saveDetails; $('details').onsubmit = e => e.preventDefault();
   let again = false, sending = false;
@@ -146,7 +149,7 @@
     if (sending) { again = true; return; }       // new rows get their ids from the first answer
     sending = true;
     const sent = members.slice();
-    try { const out = await api('members', { members: sent }), kept = sent.filter(p => p.name.trim()); out.members.forEach((p, i) => { kept[i].id = p.id; }); say('حُفظ'); } catch (e) { say(e.message, true); }
+    try { const out = await api('members', { members: sent }, true), kept = sent.filter(p => p.name.trim()); out.members.forEach((p, i) => { kept[i].id = p.id; }); say('حُفظ'); } catch (e) { say(e.message, true); }
     sending = false; if (again) { again = false; saveMembers(); }
   });
   function drawMembers() {
@@ -175,7 +178,7 @@
   // ── Minutes ──
   let drawing = 0;
   async function drawMinutes() {
-    const mine = ++drawing; $('pagesNote').textContent = 'جارٍ تجهيز المعاينة…';
+    const mine = ++drawing; $('pagesNote').replaceChildren(Loading.note('جارٍ تجهيز المعاينة…')); $('pages').classList.add('is-updating');
     try {
       await saveDetails.now(); await saveMembers.now();
       const r = await fetch(C.minutes, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status);
@@ -183,11 +186,24 @@
       if (mine !== drawing) return;
       $('pages').replaceChildren(...box.childNodes); $('pages').style.zoom = Math.min(1, ($('pages').parentElement.clientWidth - 28) / 794); $('pagesNote').textContent = '';
     } catch (e) { console.warn('[minutes]', e); if (mine === drawing) $('pagesNote').textContent = 'تعذر عرض المعاينة. يمكنك تحميل ملف Word.'; }
+    if (mine === drawing) $('pages').classList.remove('is-updating');
   }
   for (const id of ['withSkipped', 'showVotes']) $(id).onchange = () => { saveDetails(); drawMinutes(); };
+  $('wordMinutes').onclick = async e => {
+    e.preventDefault(); const done = Loading.start($('wordMinutes'));
+    try {
+      await saveDetails.now(); await saveMembers.now();
+      const r = await fetch(C.minutes, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status);
+      const a = el('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `محضر المجلس رقم ${form.number.value}.docx`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    } catch { say('تعذر تجهيز ملف Word. حاول مرة أخرى.', true); }
+    done();
+  };
   $('printMinutes').onclick = () => printDocxPages($('pages'), `محضر المجلس رقم ${form.number.value}`);
-  $('issueForm').onsubmit = async e => { e.preventDefault(); e.submitter.disabled = true; await saveDetails.now(); await saveMembers.now(); HTMLFormElement.prototype.submit.call(e.target); };
+  $('issueForm').onsubmit = async e => { e.preventDefault(); e.submitter.disabled = true; Loading.leave(e.submitter); await saveDetails.now(); await saveMembers.now(); HTMLFormElement.prototype.submit.call(e.target); };
   addEventListener('beforeunload', e => { if (pending || saveDetails.waiting() || saveMembers.waiting()) e.preventDefault(); });
 
+  // For council_invites.js: what was typed in the other tabs is saved before a message is written
+  window.councilEdit = { api, askText, saved: async () => { await saveDetails.now(); while (sending || saveMembers.waiting()) { await saveMembers.now(); await new Promise(ok => setTimeout(ok, 60)); } } };
   drawTopics(); drawMembers(); drawSigners(); openTab(location.hash.slice(1) || (C.data.members.length || topics.length ? 'topics' : 'details'));
 })();

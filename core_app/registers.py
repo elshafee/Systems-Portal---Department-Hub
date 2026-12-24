@@ -20,7 +20,7 @@ INCOMING_STATUS = {"new": "جديد", "working": "قيد التنفيذ", "done"
 ACTIONS = {"created": ("إنشاء", "#1a5fa8"), "edited": ("تعديل", "#9a6c00"), "approved": ("اعتماد", "#1a7a4a"),
            "rejected": ("رفض", "#c0392b"), "tracked": ("متابعة", "#475569"), "deleted": ("حذف", "#c0392b"),
            "restored": ("استعادة", "#1a7a4a"), "purged": ("حذف نهائي", "#7f1d1d"), "replied": ("رد", "#1a7a4a"),
-           "started": ("بدء الجلسة", "#1a7a4a"), "ended": ("إنهاء الجلسة", "#475569"), "issued": ("إصدار المحضر", "#1a5fa8")}
+           "started": ("بدء الجلسة", "#1a7a4a"), "ended": ("إنهاء الجلسة", "#475569"), "issued": ("إصدار المحضر", "#1a5fa8"), "emailed": ("إرسال بريد", "#1a5fa8")}
 
 
 def cairo_time(t):
@@ -505,7 +505,12 @@ def register(app, h):
             except Exception:
                 app.logger.exception("Reminder for %s was not sent", code)
                 results[code] = "error"
-        return jsonify(status="done", results=results)
+        try:
+            councils = h.remind_councils()
+        except Exception:
+            app.logger.exception("The council reminders failed")
+            councils = "error"
+        return jsonify(status="done", results=results, councils=councils)
 
     # ── Public page behind the QR code ───────────────────────────────────────
     @app.route("/v/<token>")

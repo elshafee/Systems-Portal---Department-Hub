@@ -17,10 +17,11 @@
   class FileView {
     constructor(host, lib) { this.host = host; this.lib = lib; this.key = null; }
     close() { this.key = null; this.observer?.disconnect(); this.pdf?.destroy(); this.pdf = null; this.host.replaceChildren(); }
+    wait(text) { this.host.replaceChildren(Loading.note(text)); }
     note(text) { this.host.replaceChildren(el('p', 'note', text)); }
     async open(url, ext) {
       if (this.key === url) return;
-      this.close(); this.key = url; this.note('جارٍ فتح المرفق…');
+      this.close(); this.key = url; this.wait('جارٍ فتح المرفق…');
       try {
         if (!['pdf', 'docx', 'jpg', 'jpeg', 'png'].includes(ext)) throw new Error('missing');
         const r = await fetch(url);
@@ -29,7 +30,7 @@
         if (this.key !== url) return;
         if (ext === 'pdf') await this.openPdf(blob, url);
         else if (ext === 'docx') await this.openWord(blob, url);
-        else { const i = el('img', 'sheet'); i.alt = ''; i.src = URL.createObjectURL(blob); i.onload = () => URL.revokeObjectURL(i.src); this.host.replaceChildren(i); }
+        else { const i = el('img', 'sheet'); i.alt = ''; i.src = URL.createObjectURL(blob); await i.decode().finally(() => URL.revokeObjectURL(i.src)); if (this.key === url) this.host.replaceChildren(i); }
       } catch (e) {
         console.warn('[attachment]', e);
         if (this.key === url) { this.note('تعذر عرض هذا المرفق.'); this.key = null; this.failed = url; }
@@ -49,13 +50,13 @@
       });
       this.host.replaceChildren(...sheets);
       this.observer = new IntersectionObserver(list => list.forEach(async x => {
-        if (!x.isIntersecting || x.target.firstChild) return;
-        const canvas = el('canvas'); x.target.append(canvas);
+        if (!x.isIntersecting || x.target.dataset.drawn) return;
+        x.target.dataset.drawn = 1; const canvas = el('canvas');
         const page = await pdf.getPage(+x.target.dataset.page), base = page.getViewport({ scale: 1 });
         x.target.style.aspectRatio = base.width + '/' + base.height;
         const v = page.getViewport({ scale: x.target.clientWidth * Math.min(devicePixelRatio || 1, 2) / base.width });
         canvas.width = v.width; canvas.height = v.height;
-        await page.render({ canvasContext: canvas.getContext('2d'), viewport: v }).promise.catch(() => {});
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport: v }).promise.catch(() => {}); x.target.append(canvas);
       }), { root: this.host, rootMargin: '800px' });
       sheets.forEach(s => this.observer.observe(s));
     }
@@ -79,6 +80,7 @@
       this.o = opts; this.host = host; host.classList.add('room');
       host.innerHTML = FRAME + '<div class="room-head"><b></b><span></span></div><div class="room-main"></div><div class="room-file" hidden><header><div></div><button type="button">العودة للموضوع</button></header><div class="file-pages" tabindex="0"></div></div>';
       this.head = host.querySelector('.room-head'); this.main = host.querySelector('.room-main'); this.panel = host.querySelector('.room-file');
+      this.main.append(Loading.note('جارٍ تحميل الاجتماع…'));
       this.files = new FileView(this.panel.querySelector('.file-pages'), opts.lib);
       const back = this.panel.querySelector('button');
       back.hidden = !!opts.screen;

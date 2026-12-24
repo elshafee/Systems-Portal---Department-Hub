@@ -13,12 +13,14 @@ import os
 import secrets
 import uuid
 from datetime import date, datetime
+from types import SimpleNamespace
 
 from flask import abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from sqlalchemy.exc import IntegrityError
 
 import activity
-from models import (CouncilFile, CouncilMeeting, CouncilMember, CouncilTopic, CouncilVote, Document, TrashItem, db)
+import council_invites
+from models import (CouncilFile, CouncilInvitation, CouncilMeeting, CouncilMember, CouncilTopic, CouncilVote, Document, TrashItem, db)
 from offices import get_current_office, get_office_by_code
 from services import council_minutes as minutes, stored_files
 from services.signatures import clean_signers, qr_png
@@ -107,6 +109,13 @@ def register(app, h):
         for i, t in enumerate(sorted(m.topics, key=lambda t: (t.position, t.id or 0))):
             t.position = i
 
+    def copied_options(source):
+        """The signatures, and of the invitation what stays the same from one meeting to the next."""
+        o = load(source.options)
+        if isinstance(o.get("invite"), dict):
+            o["invite"] = {key: v for key, v in o["invite"].items() if key not in ("text", "clock", "base")}
+        return json.dumps(o, ensure_ascii=False)
+
     # ── Meetings ─────────────────────────────────────────────────────────────
     @app.route("/council")
     @login_required
@@ -145,10 +154,12 @@ def register(app, h):
             council_name=clean(form.get("name"), 300) or NAMES.get(office["code"], f"مجلس {office['name']}"),
             academic_year=clean(form.get("year"), 20) or academic_year(day), meeting_date=day, meeting_time=clean(form.get("time"), 100),
             dean=source.dean if source else "", chair=source.chair if source else manager,
-            options=source.options if source else json.dumps({"signers": signers}, ensure_ascii=False),
+            options=copied_options(source) if source else json.dumps({"signers": signers}, ensure_ascii=False),
             token=secrets.token_urlsafe(16), created_by=session["user"].get("name", ""))
         if source:
-            m.members = [CouncilMember(position=p.position, name=p.name, role=p.role, can_vote=p.can_vote) for p in source.members]
+            m.members = [CouncilMember(position=p.position, name=p.name, role=p.role, can_vote=p.can_vote,
+                                       invitation=CouncilInvitation(email=p.invitation.email, token=secrets.token_urlsafe(20), reply="")
+                                       if p.invitation and p.invitation.email else None) for p in source.members]
         db.session.add(m)
         db.session.flush()
         activity.note("council", m, "created", f"المجلس رقم {m.number}")
@@ -210,7 +221,7 @@ def register(app, h):
         m.number, m.meeting_date, m.council_name = number, day, clean(d.get("council_name"), 300)
         m.academic_year, m.meeting_time = clean(d.get("academic_year"), 20), clean(d.get("time"), 100)
         m.opening, m.dean, m.chair = clean(d.get("opening"), 3000), clean(d.get("dean"), 300), clean(d.get("chair"), 300)
-        m.options = json.dumps({"signers": clean_signers(d.get("signers")), "with_skipped": bool(d.get("with_skipped")),
+        m.options = json.dumps({**load(m.options), "signers": clean_signers(d.get("signers")), "with_skipped": bool(d.get("with_skipped")),
                                 "show_votes": bool(d.get("show_votes"))}, ensure_ascii=False)
         db.session.commit()
         return jsonify(ok=True, auto_opening=minutes.opening_text({**minutes_data(m), "opening": ""}), topics=meeting_json(m)["topics"])
@@ -230,7 +241,8 @@ def register(app, h):
             p = known.pop(row.get("id"), None) or CouncilMember()
             p.position, p.name, p.role = len(keep), name, clean(row.get("role"), 100)
             p.can_vote = row.get("can_vote", True) is not False
-            p.attendance = row.get("attendance") if row.get("attendance") in ATTENDANCE else ""
+            if p.id is None:                         # a page opened earlier must not undo an apology or a check-in
+                p.attendance = ""
             keep.append(p)
         if known:
             CouncilVote.query.filter(CouncilVote.member_id.in_(list(known))).delete(synchronize_session=False)
@@ -400,11 +412,13 @@ def register(app, h):
             name, folder, code = (doc.generated_pdf_filename if doc.doc_type == "scanned" else doc.generated_filename), h.generated_folder, doc.office_code
         else:
             name, folder, code = f.file_name, h.upload_folder, m.office_code
+        label = f.label[:80]
+        db.session.close()       # give the connection back: fetching from OneDrive can take seconds
         path = stored_files.local_path(name, folder, code)
         if not path:
             abort(404)
         ext = stored_files.extension(path)
-        r = send_file(path, mimetype=stored_files.MIME.get(ext, "application/octet-stream"), download_name=f"{f.label[:80]}.{ext}")
+        r = send_file(path, mimetype=stored_files.MIME.get(ext, "application/octet-stream"), download_name=f"{label}.{ext}")
         r.headers["Cache-Control"] = "private, max-age=600"
         r.headers["X-Content-Type-Options"] = "nosniff"
         return r
@@ -553,9 +567,12 @@ def register(app, h):
                 "members": [{"id": p.id, "name": p.name, "can_vote": p.can_vote, "attendance": p.attendance,
                              "online": bool(p.device_key), "voted": p.id in voted} for p in m.members]}
 
-    def room_address(m):
+    def base_address():
         base = (os.environ.get("PUBLIC_BASE_URL") or request.host_url).rstrip("/")
-        return f"{base}/c/{m.token}"
+        return base.replace("http://", "https://", 1) if vercel else base
+
+    def room_address(m):
+        return f"{base_address()}/c/{m.token}"
 
     @app.route("/council/<int:meeting_id>/present")
     @login_required
@@ -589,6 +606,9 @@ def register(app, h):
                 return bad("أضف الموضوعات أولاً.")
             m.status = "live"
             state = {"topic": None, "file": None}
+            for p in m.members:                      # came in through the personal link before the start
+                if p.device_key and not p.attendance:
+                    p.attendance = "present"
             activity.note("council", m, "started")
         elif action == "finish":
             m.status = "closed"
@@ -741,3 +761,6 @@ def register(app, h):
         if m.status != "live" or not f or f.topic_id != load(m.state).get("topic"):
             abort(404)
         return send_attachment(m, f)
+
+    council_invites.register(app, h, SimpleNamespace(staff_meeting=staff_meeting, bad=bad, load=load, clean=clean, numbers=numbers,
+                                                     base_address=base_address))

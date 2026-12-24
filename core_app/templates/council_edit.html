@@ -3,12 +3,12 @@
 {% block page_title %}Council Meetings{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=1">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=3">
 <div class="rg">
   <div class="rg-head"><div><h2>المجلس رقم <span id="headNo">{{ m.number }}</span></h2><p class="lead-text"><a href="{{ url_for('council_list') }}">كل الاجتماعات</a> · يُحفظ كل تغيير تلقائياً <span id="saveNote" class="saved" role="status"></span></p></div>
     <a class="btn btn-navy" href="{{ url_for('council_present', meeting_id=m.id) }}"><i class="bi bi-easel2"></i> العرض على المجلس</a></div>
   <div class="ag-tabs" role="tablist">
-    <button type="button" role="tab" data-tab="topics">الموضوعات</button><button type="button" role="tab" data-tab="details">البيانات والأعضاء</button><button type="button" role="tab" data-tab="minutes">المحضر</button>
+    <button type="button" role="tab" data-tab="topics">الموضوعات</button><button type="button" role="tab" data-tab="details">البيانات والأعضاء</button><button type="button" role="tab" data-tab="invites">الدعوات</button><button type="button" role="tab" data-tab="minutes">المحضر</button>
   </div>
 
   <section id="tab-topics" hidden>
@@ -35,6 +35,26 @@
       <button type="button" class="btn btn-light border mt-3" id="addSignerRow"><i class="bi bi-plus-lg"></i> إضافة توقيع</button></div>
   </section>
 
+  <section id="tab-invites" hidden>
+    <div class="alert alert-warning" id="ivNoMail" hidden>لم يُضبط بريد الإرسال على الخادم بعد. يمكنك تجهيز الدعوات الآن، ويعمل الإرسال بعد إضافة إعدادات SMTP في Vercel ونشر النسخة من جديد.</div>
+    <form class="rg-card" id="ivForm"><h3>بيانات الدعوة</h3><div class="rg-grid">
+      <div style="grid-column:1/-1"><label class="f" for="ivPlace">المكان</label><input class="form-control" id="ivPlace" name="place" maxlength="300" placeholder="قاعة الاجتماعات، الدور الثاني"></div>
+      <div><label class="f" for="ivClock">ساعة البدء في التقويم</label><input type="time" class="form-control" id="ivClock" name="clock"></div>
+      <div><label class="f" for="ivMinutes">المدة</label><select class="form-select" id="ivMinutes" name="minutes"><option value="30">نصف ساعة</option><option value="60">ساعة</option><option value="90">ساعة ونصف</option><option value="120">ساعتان</option><option value="180">3 ساعات</option><option value="240">4 ساعات</option></select></div>
+      <div><label class="f" for="ivReply">بريد استقبال الردود (اختياري)</label><input type="email" class="form-control" id="ivReply" name="reply_to" dir="ltr"></div>
+      <div style="grid-column:1/-1"><label class="f" for="ivText">نص إضافي (اختياري)</label><textarea class="form-control" id="ivText" name="text" rows="2" maxlength="2000"></textarea></div>
+      <div style="grid-column:1/-1"><label class="d-block"><input type="checkbox" name="agenda"> إدراج جدول الأعمال في الدعوة (عناوين الموضوعات فقط، بدون المرفقات)</label>
+        <label class="d-block"><input type="checkbox" name="remind"> تذكير تلقائي صباح اليوم السابق للاجتماع، لمن لم يعتذر</label></div>
+    </div><div class="d-flex gap-2 mt-3 flex-wrap"><button type="button" class="btn btn-light border" id="ivPreview"><i class="bi bi-eye"></i> معاينة الرسالة</button><button type="button" class="btn btn-light border" id="ivTest">إرسال تجربة إلى بريدي</button></div></form>
+    <div class="rg-card"><div class="d-flex justify-content-between gap-2 flex-wrap align-items-start"><div><h3>الأعضاء</h3><p class="hint" id="ivCount"></p></div>
+        <button type="button" class="btn btn-light border" id="ivPaste">لصق قائمة البريد</button></div>
+      <div class="d-flex gap-2 flex-wrap mb-2"><button type="button" class="btn btn-navy" id="ivSend"><i class="bi bi-send"></i> <span></span></button>
+        <button type="button" class="btn btn-warning" id="ivUpdate" hidden></button><button type="button" class="btn btn-light border" id="ivRemind"></button>
+        <button type="button" class="btn btn-light border" id="ivMinutesSend"></button></div>
+      <p class="saved" id="ivNote" role="status"></p>
+      <div class="rg-scroll"><table class="rg-table iv-table"><thead><tr><th>العضو</th><th>البريد الإلكتروني</th><th>الدعوة</th><th>الرد</th></tr></thead><tbody id="ivRows"></tbody></table></div></div>
+  </section>
+
   <section id="tab-minutes" hidden>
     <div class="rg-card"><div class="d-flex gap-3 flex-wrap align-items-end justify-content-between">
       <div>
@@ -43,10 +63,10 @@
       <form method="post" action="{{ url_for('council_issue', meeting_id=m.id) }}" class="d-flex gap-2 align-items-end flex-wrap" id="issueForm">
         {% if doc %}<div>صدر برقم <span class="rg-code">{{ doc.full_code }}</span> <span class="rg-tag {{ 'ok' if doc.status == 'approved' else 'wait' }}">{{ {'approved': 'معتمد', 'rejected': 'مرفوض'}.get(doc.status, 'بانتظار الاعتماد') }}</span></div><button class="btn btn-navy">تحديث المحضر الصادر</button>
         {% else %}<div><label class="f" for="serial">رقم المحضر</label><input class="form-control" id="serial" name="serial" inputmode="numeric" placeholder="تلقائي" style="width:110px"></div><button class="btn btn-navy">إصدار المحضر برقم</button>{% endif %}
-        <a class="btn btn-light border" href="{{ url_for('council_preview', meeting_id=m.id, download=1) }}"><i class="bi bi-file-earmark-word"></i> Word</a>
+        <a class="btn btn-light border" id="wordMinutes" href="{{ url_for('council_preview', meeting_id=m.id, download=1) }}"><i class="bi bi-file-earmark-word"></i> Word</a>
         <button type="button" class="btn btn-light border" id="printMinutes"><i class="bi bi-printer"></i> حفظ PDF</button></form>
     </div></div>
-    <div class="mn-view"><div id="pages" dir="ltr"></div><p class="text-center" id="pagesNote"></p></div>
+    <div class="mn-view"><div class="text-center" id="pagesNote"></div><div id="pages" dir="ltr"></div></div>
   </section>
 </div>
 {% endblock %}
@@ -61,6 +81,7 @@
   <div class="at-found" id="found" hidden></div>
   <p class="saved err mt-2 mb-0" id="tdError" role="alert"></p>
   <div class="d-flex gap-2 mt-3"><button class="btn btn-navy" id="tdSave">حفظ</button><button type="button" class="btn btn-light border" id="tdCancel">إلغاء</button></div></form></dialog>
+<dialog class="rg" id="ivDialog" aria-label="معاينة الرسالة"><iframe id="ivFrame" title="معاينة الرسالة" sandbox style="width:100%;height:min(68vh,640px);border:1px solid #cbd5e1;background:#fff"></iframe><button type="button" class="btn btn-light border mt-2" onclick="this.closest('dialog').close()">إغلاق</button></dialog>
 <dialog class="rg" id="pasteDialog" aria-labelledby="pdTitle"><form id="pasteForm"><h2 id="pdTitle"></h2><p class="hint" id="pdHint"></p><textarea class="form-control" id="pasteText" rows="11" aria-labelledby="pdTitle" required></textarea><p class="saved err mt-2 mb-0" id="pdError" role="alert"></p>
   <div class="d-flex gap-2 mt-3"><button class="btn btn-navy">إضافة</button><button type="button" class="btn btn-light border" onclick="this.closest('dialog').close()">إلغاء</button></div></form></dialog>
 {% endblock %}
@@ -68,7 +89,9 @@
 <script src="{{ url_for('static', filename='vendor/jszip-3.10.1.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/docx_pages.js') }}?v=1"></script>
-<script src="{{ url_for('static', filename='js/council_agenda.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/loading.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/council_agenda.js') }}?v=2"></script>
 <script>window.COUNCIL = { data: {{ data|tojson }}, autoOpening: {{ auto_opening|tojson }}, maxFile: {{ max_file }}, minutes: {{ url_for('council_preview', meeting_id=m.id)|tojson }} };</script>
-<script src="{{ url_for('static', filename='js/council_edit.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/council_edit.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/council_invites.js') }}?v=1"></script>
 {% endblock %}

@@ -334,6 +334,26 @@ class CouncilMember(db.Model):
     attendance = db.Column(db.String(20), nullable=False, default='')      # '', present, absent, excused
     device_key = db.Column(db.String(40), nullable=True)                   # the phone or laptop that took this name
 
+    invitation = db.relationship("CouncilInvitation", uselist=False, cascade="all, delete-orphan")
+
+
+class CouncilInvitation(db.Model):
+    """A member's e-mail address, personal link and answer to the invitation."""
+    __tablename__ = "council_invitations"
+
+    id          = db.Column(db.Integer, primary_key=True)
+    member_id   = db.Column(db.Integer, db.ForeignKey("council_members.id"), nullable=False, unique=True)
+    email       = db.Column(db.String(200), nullable=False, default='')
+    token       = db.Column(db.String(40), nullable=False, unique=True)
+    sent_at     = db.Column(db.DateTime, nullable=True)
+    sent_for    = db.Column(db.Text, nullable=True)                        # date, time and place as last sent
+    reminded_at = db.Column(db.DateTime, nullable=True)
+    minutes_at  = db.Column(db.DateTime, nullable=True)
+    error       = db.Column(db.Text, nullable=True)
+    reply       = db.Column(db.String(10), nullable=False, default='')     # '', yes, no
+    note        = db.Column(db.Text, nullable=True)
+    replied_at  = db.Column(db.DateTime, nullable=True)
+
 
 class CouncilTopic(db.Model):
     __tablename__ = "council_topics"

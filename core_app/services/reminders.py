@@ -72,14 +72,17 @@ def message(office_name, items, link=""):
     return m
 
 
-def send(m, recipients):
+def sender_address():
+    return os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER")
+
+
+def connect():
+    """A signed-in connection to the mail server; use it with `with`."""
     host, port = os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT") or 587)
     user, password = os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASSWORD")
-    m["From"] = os.environ.get("SMTP_FROM") or user
-    m["To"] = m["From"]
     context = ssl.create_default_context()
     server = smtplib.SMTP_SSL(host, port, timeout=20, context=context) if port == 465 else smtplib.SMTP(host, port, timeout=20)
-    with server:
+    try:
         if port != 465:
             server.ehlo()
             if server.has_extn("starttls"):
@@ -89,4 +92,14 @@ def send(m, recipients):
                 raise RuntimeError("The mail server offers no encryption; the password was not sent.")
         if user and password:
             server.login(user, password)
+    except Exception:
+        server.close()
+        raise
+    return server
+
+
+def send(m, recipients):
+    m["From"] = sender_address()
+    m["To"] = m["From"]
+    with connect() as server:
         server.send_message(m, to_addrs=recipients)

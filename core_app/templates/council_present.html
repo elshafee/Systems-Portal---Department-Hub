@@ -3,10 +3,10 @@
 {% block page_title %}Council Meetings{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=1">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=3">
 <div class="rg">
   <div class="rg-head"><div><h2>عرض المجلس رقم {{ m.number }}</h2><p class="lead-text"><a href="{{ url_for('council_edit', meeting_id=m.id) }}">العودة إلى التحضير والمحضر</a></p></div>
-    <div class="rg-actions"><span id="saveNote" class="saved" role="status"></span>
+    <div class="rg-actions"><span id="saveNote" class="saved" role="status"></span><span class="hint" id="clock" style="font-variant-numeric:tabular-nums"></span>
       <button type="button" class="btn btn-light border" id="openScreen"><i class="bi bi-display"></i> فتح شاشة العرض</button>
       <button type="button" class="btn btn-success" id="start"><i class="bi bi-play-fill"></i> بدء الجلسة</button>
       <button type="button" class="btn btn-outline-danger" id="finish" hidden>إنهاء الجلسة</button></div></div>
@@ -30,14 +30,15 @@
       <div class="rg-card text-center"><h3>انضمام الأعضاء</h3><img id="qr" src="{{ url_for('council_qr', meeting_id=m.id) }}" alt="رمز الانضمام" style="width:150px;height:150px">
         <div class="d-flex gap-2 justify-content-center mt-2"><button type="button" class="btn btn-sm btn-light border" id="copyLink">نسخ الرابط</button><button type="button" class="btn btn-sm btn-light border" id="newLink">تغيير الرابط</button></div>
         <p class="hint">يعمل الرابط أثناء الجلسة فقط. من يملكه يرى الموضوع المعروض ومرفقاته.</p></div>
-      <div class="rg-card"><h3>الأعضاء <span class="hint" id="count"></span></h3><ul class="pc-people" id="people"></ul></div>
+      <div class="rg-card"><h3>الأعضاء <span class="hint" id="count"></span></h3><span id="majority" hidden></span><ul class="pc-people" id="people"></ul></div>
     </div>
   </div>
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/council_room.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/loading.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/council_room.js') }}?v=2"></script>
 <script>window.COUNCIL = { id: {{ m.id }}, data: {{ data|tojson }}, address: {{ address|tojson }}, screen: {{ url_for('council_screen', meeting_id=m.id)|tojson }}, qr: {{ url_for('council_qr', meeting_id=m.id)|tojson }}, lib: {% include "_council_lib.html" %} };</script>
-<script src="{{ url_for('static', filename='js/council_agenda.js') }}?v=1"></script>
-<script src="{{ url_for('static', filename='js/council_present.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/council_agenda.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/council_present.js') }}?v=3"></script>
 {% endblock %}

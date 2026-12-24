@@ -3,7 +3,7 @@
   const C = window.COUNCIL, $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const button = (text, cls, fn) => { const b = el('button', 'btn ' + cls, text); b.type = 'button'; b.onclick = fn; return b; };
-  let d = C.data, busy = false, edited = false, shownTopic, turn = 0;
+  let d = C.data, busy = false, edited = false, shownTopic, turn = 0, clockTopic = null, clockFrom = Date.now();
   $('stage').style.height = '100%';
   const stage = new RoomView($('stage'), { screen: true, fileUrl: id => `/council/${C.id}/file/${id}`, lib: C.lib });
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('council-' + C.id) : null;
@@ -17,12 +17,12 @@
   const say = (text, bad) => { $('saveNote').textContent = text; $('saveNote').classList.toggle('err', !!bad); };
   async function act(action, more = {}) {
     if (busy) return false;
-    busy = true; turn++;
+    busy = true; turn++; const done = Loading.start();
     try {
       const out = await api('live', { action, ...more });
       d = out; if (out.address) C.address = out.address;
       say(''); draw(); channel?.postMessage('changed'); return true;
-    } catch (e) { say(e.message, true); return false; } finally { busy = false; }
+    } catch (e) { say(e.message, true); return false; } finally { busy = false; done(); }
   }
   const live = () => d.room.status === 'live';
   const current = () => d.topics.find(t => t.id === d.room.topic?.id);
@@ -43,8 +43,9 @@
   }
   async function reorder(from, to) {
     if (to < 0 || to >= d.topics.length) return;
+    const done = Loading.start();
     try { await api('topics', { action: 'order', order: moveTopic(d.topics, from, to) }); d = await api('live'); draw(); channel?.postMessage('changed'); }
-    catch (e) { say(e.message, true); }
+    catch (e) { say(e.message, true); } finally { done(); }
   }
 
   function draw() {
@@ -91,6 +92,8 @@
 
     const here = d.members.filter(p => p.attendance === 'present').length;
     $('count').textContent = d.members.length ? `(حضر ${here} من ${d.members.length})` : '';
+    $('majority').hidden = !d.members.length; $('majority').className = 'rg-tag ' + (here > d.members.length / 2 ? 'ok' : 'wait'); $('majority').textContent = here > d.members.length / 2 ? 'حضر أكثر من نصف الأعضاء' : 'لم يحضر أكثر من النصف بعد';
+    if (clockTopic !== (on ? t?.id : null)) { clockTopic = on ? t?.id : null; clockFrom = Date.now(); } tickClock();
     if (!$('people').contains(document.activeElement)) $('people').replaceChildren(...d.members.map(p => {
       const li = el('li'), name = el('span'), s = el('select');
       name.append(el('i', 'dot' + (p.online ? ' on' : '')), p.name + (t?.voting === 'open' && p.voted ? ' ✓' : ''));
@@ -103,6 +106,9 @@
     }));
     if (!d.members.length) $('people').replaceChildren(el('li', 'hint', 'أضف الأعضاء من صفحة التحضير.'));
   }
+
+  function tickClock() { const s = Math.floor((Date.now() - clockFrom) / 1000); $('clock').textContent = clockTopic ? `وقت الموضوع ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : ''; }
+  setInterval(tickClock, 1000);
 
   const phrase = text => button(text, 'btn-sm btn-light border', () => { $('decision').value = text; edited = true; $('decision').focus(); });
   $('phrases').append(...['وافق المجلس.', 'أُحيط المجلس علماً.', 'يوصي المجلس بـ', 'تأجيل الموضوع إلى الاجتماع القادم.'].map(phrase));

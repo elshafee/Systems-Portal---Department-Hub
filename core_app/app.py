@@ -90,6 +90,15 @@ if supabase_url.startswith("postgres://"):
     supabase_url = supabase_url.replace("postgres://", "postgresql+psycopg://", 1)
 elif supabase_url.startswith("postgresql://"):
     supabase_url = supabase_url.replace("postgresql://", "postgresql+psycopg://", 1)
+if ".pooler.supabase.com" in supabase_url:
+    # Session mode (5432) keeps one of only 15 connections for every open server copy, so a council
+    # with many phones used them all up. Transaction mode (6543) shares them between requests; it
+    # does not support prepared statements.
+    supabase_url = supabase_url.replace(".pooler.supabase.com:5432/", ".pooler.supabase.com:6543/")
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+        "pool_size": 2, "max_overflow": 6, "pool_timeout": 15, "pool_recycle": 240, "pool_pre_ping": True,
+        "connect_args": {"prepare_threshold": None, "connect_timeout": 10},
+    }
 app.config["SQLALCHEMY_DATABASE_URI"] = supabase_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
