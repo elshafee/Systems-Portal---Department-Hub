@@ -52,7 +52,8 @@
     /* ── Sidebar / Nav ── */
     .sidebar {
       width: 280px;
-      min-height: 100vh;
+      height: 100vh;
+      height: 100dvh;
       background: var(--brand-navy);
       position: fixed;
       top: 0;
@@ -79,7 +80,7 @@
     }
 
     .sidebar-brand {
-      padding: 40px 16px 20px;
+      padding: 20px 16px 14px;
       text-align: center;
       border-bottom: 1px solid rgba(255, 255, 255, 0.05);
     }
@@ -117,8 +118,13 @@
     }
 
     .sidebar-nav {
-      padding: 24px 16px;
+      padding: 16px;
       flex: 1;
+      min-height: 0;            /* the menu scrolls when it is longer than the screen */
+      overflow: hidden auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, .35) transparent;
     }
 
     .sidebar-nav .nav-label {
@@ -135,7 +141,7 @@
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 12px 16px;
+      padding: 8px 14px;
       border-radius: 8px;
       color: rgba(255, 255, 255, 0.7);
       text-decoration: none;
@@ -170,6 +176,8 @@
       color: rgba(255, 255, 255, .3);
       font-size: 11px;
     }
+
+    .menu-btn { display: none; align-items: center; border: 1px solid var(--brand-border); background: #fff; color: var(--brand-navy); border-radius: 8px; padding: 6px 11px; font-size: 18px; }
 
     /* ── Main content ── */
     .main-wrap {
@@ -718,7 +726,27 @@
     /* ── Responsive ── */
     @media (max-width: 768px) {
       .sidebar {
-        display: none;
+        transform: translateX(-100%);
+        visibility: hidden;
+        transition: transform .2s, visibility .2s;
+        z-index: 1040;
+      }
+      .sidebar.open {
+        transform: none;
+        visibility: visible;
+        box-shadow: 0 0 0 100vmax rgba(15, 23, 42, .5);
+      }
+      .menu-btn {
+        display: inline-flex !important;
+      }
+      .topbar {
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 12px 16px;
+      }
+      .topbar > * {
+        flex-wrap: wrap;
+        min-width: 0;
       }
 
       .main-wrap {
@@ -859,7 +887,7 @@
   </div>
 
   <!-- Sidebar -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="sideMenu">
     <div class="sidebar-brand">
       <div style="background: var(--brand-accent); color: var(--brand-navy); font-weight: 800; font-size: 12px; padding: 4px 12px; border-radius: 4px; display: inline-block; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 1px;">{{ SYSTEM_OFFICE_CODE }}</div>
       <h1>Document<br>Numbering</h1>
@@ -935,10 +963,21 @@
     </div>
   </aside>
 
+  <script>
+    (() => {
+      const menu = document.getElementById('sideMenu'), nav = menu.querySelector('.sidebar-nav'), here = [...nav.querySelectorAll('a.active')].find(a => a.pathname === location.pathname);
+      if (here && here.offsetTop + here.offsetHeight > nav.scrollTop + nav.clientHeight) nav.scrollTop = here.offsetTop - nav.clientHeight / 2;
+      const show = on => { menu.classList.toggle('open', on); document.getElementById('menuBtn').setAttribute('aria-expanded', on); };
+      document.addEventListener('click', e => { if (e.target.closest('#menuBtn')) show(!menu.classList.contains('open')); else if (!menu.contains(e.target)) show(false); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') show(false); });
+    })();
+  </script>
+
   <!-- Main -->
   <div class="main-wrap">
     <div class="topbar">
       <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+        <button type="button" class="menu-btn" id="menuBtn" aria-label="Menu" aria-controls="sideMenu" aria-expanded="false"><i class="bi bi-list"></i></button>
         <p class="topbar-title" style="margin-bottom:0;">{% block page_title %}{{ CURRENT_OFFICE.name }}{% endblock %}</p>
 
         <!-- Quick Systems Portal Button -->
