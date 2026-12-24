@@ -15,6 +15,7 @@
     href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&family=Cairo:wght@400;600;700&display=swap"
     rel="stylesheet" />
 
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/loading.css') }}?v=1">
   <style>
     :root {
       --brand-dark: #060a17;
@@ -701,15 +702,6 @@
       display: flex;
     }
 
-    #ai-overlay .spinner-ring {
-      width: 60px;
-      height: 60px;
-      border: 4px solid rgba(255, 255, 255, .2);
-      border-top-color: #c9973a;
-      border-radius: 50%;
-      animation: spin .8s linear infinite;
-    }
-
     #ai-overlay p {
       color: #fff;
       font-size: 16px;
@@ -781,68 +773,13 @@
       position: relative;
     }
 
-    .essic-loader {
-      position: relative;
-      width: 80px;
-      height: 80px;
-      margin: 0 auto 24px auto;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .core-chip {
-      font-size: 36px;
-      color: var(--brand-accent);
-      animation: chip-pulse 2s infinite ease-in-out;
-      z-index: 2;
-    }
-
-    .orbit-ring {
-      position: absolute;
-      inset: 0;
-      border: 2px dashed rgba(255, 255, 255, 0.2);
-      border-radius: 50%;
-      animation: spin 4s linear infinite;
-    }
-
-    .orbit-gear {
-      position: absolute;
-      top: -12px;
-      left: 50%;
-      transform: translateX(-50%);
-      font-size: 20px;
-      color: #fff;
-      animation: spin-reverse 4s linear infinite;
-    }
-
-    @keyframes chip-pulse {
-
-      0%,
-      100% {
-        transform: scale(1);
-        opacity: 0.8;
-        filter: drop-shadow(0 0 4px var(--brand-accent));
-      }
-
-      50% {
-        transform: scale(1.1);
-        opacity: 1;
-        filter: drop-shadow(0 0 12px var(--brand-accent));
-      }
-    }
-
     @keyframes spin {
       100% {
         transform: rotate(360deg);
       }
     }
 
-    @keyframes spin-reverse {
-      100% {
-        transform: rotate(-360deg);
-      }
-    }
+    .splash-content img { max-width: 80vw; height: auto; margin-bottom: 18px; }
 
     .splash-content h2 {
       font-size: 24px;
@@ -864,14 +801,10 @@
   <!-- Splash Screen -->
   <div id="splash-screen" class="splash-screen">
     <div class="splash-content">
-      <div class="essic-loader">
-        <i class="bi bi-cpu-fill core-chip"></i>
-        <div class="orbit-ring">
-          <i class="bi bi-gear-fill orbit-gear"></i>
-        </div>
-      </div>
-      <h2>{{ SYSTEM_OFFICE_CODE }}</h2>
-      <p>Document Numbering</p>
+      <img src="{{ url_for('static', filename='assets/essic_loader.svg') }}?v=1" alt="" width="260" height="152">
+      <h2>Document Numbering</h2>
+      <p>{{ CURRENT_OFFICE.name }}</p>
+      <span class="essic-by">Developed by <b>ESSIC</b></span>
     </div>
   </div>
   <script>
@@ -882,8 +815,9 @@
 
   <!-- AI Loading Overlay -->
   <div id="ai-overlay">
-    <div class="spinner-ring"></div>
+    <img src="{{ url_for('static', filename='assets/essic_loader.svg') }}?v=1" alt="" width="260" height="152">
     <p>يقوم الذكاء الاصطناعي بصياغة المستند...</p>
+    <span class="essic-by" style="color:#fff">Developed by <b>ESSIC</b></span>
   </div>
 
   <!-- Sidebar -->

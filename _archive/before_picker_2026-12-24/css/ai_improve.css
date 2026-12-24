@@ -1,0 +1,23 @@
+.aim{width:min(1000px,94vw);max-height:90vh;border:0;border-radius:14px;padding:20px;box-shadow:0 20px 60px #0005;color:#1f2937}
+.aim[open]{display:flex;flex-direction:column;gap:12px}
+.aim::backdrop{background:#0f172a80}
+.aim h3{font-size:19px;margin:0}
+.aim-body{overflow:auto;min-height:0}
+.aim-body progress{width:100%;height:10px}
+.aim-mode{display:flex;gap:10px;align-items:flex-start;border:1px solid #d5dbe3;border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.aim-mode:has(:checked){border-color:#1d4f91;background:#f2f7fd}
+.aim-mode input{margin-top:6px}
+.aim-mode small{display:block;color:#5b6675}
+.aim-secret{display:block;margin:12px 2px}
+.aim-note{color:#5b6675;font-size:14px;margin:0 0 8px}
+.aim-row{display:grid;grid-template-columns:22px 1fr 1fr;gap:12px;padding:10px 6px;border-top:1px solid #e3e7ec;align-items:start;cursor:pointer}
+.aim-row>div{font:16px/1.7 "Times New Roman",Times,serif;overflow-wrap:anywhere;min-width:0}
+.aim-row input{margin-top:8px}
+.aim-row.flag{background:#fff8e6}
+.aim-head{cursor:default;border:0;padding-block:2px}
+.aim del{background:#fde2e2;text-decoration:none;border-radius:3px}
+.aim ins{background:#d9f3df;text-decoration:none;border-radius:3px}
+.aim-warn{display:block;color:#8a4b00;font:13px/1.6 system-ui,sans-serif}
+.aim-error{color:#a61b1b}
+.aim-foot{display:flex;gap:8px}
+@media(max-width:640px){.aim-row{grid-template-columns:22px 1fr}.aim-row>div:last-child{grid-column:2;border-top:1px dashed #d5dbe3}.aim-head{display:none}}

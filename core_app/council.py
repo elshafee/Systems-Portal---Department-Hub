@@ -8,11 +8,13 @@ Who can do what
     its attachment, and vote after choosing their name. No account is needed, and the address shows
     nothing before the session starts or after it ends.
 """
+import calendar
 import json
 import os
+import re
 import secrets
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 from flask import abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
@@ -23,8 +25,10 @@ import council_invites
 from models import (CouncilFile, CouncilInvitation, CouncilMeeting, CouncilMember, CouncilTopic, CouncilVote, Document, TrashItem, db)
 from offices import get_current_office, get_office_by_code
 from services import council_minutes as minutes, stored_files
+from registers import cairo_time
 from services.signatures import clean_signers, qr_png
 
+MONTHS = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
 CHOICES = ("yes", "no", "abstain")
 OUTCOMES = ("", "accepted", "rejected", "deferred")
 ATTENDANCE = ("", "present", "absent", "excused")
@@ -104,6 +108,42 @@ def register(app, h):
                 "members": [{"name": p.name, "role": p.role, "attendance": p.attendance} for p in m.members],
                 "topics": [{"section": t.section, "title": t.title, "decision": t.decision, "skipped": t.skipped,
                             "files": [f.label for f in t.files], "votes": tally(t) if t.votes else None} for t in m.topics]}
+
+    def office_codes(m):
+        """The meeting's own department (the Vice Dean's older documents carry the code HUEED)."""
+        return ("CSED", "HUEED") if m.office_code in ("CSED", "HUEED") else (m.office_code,)
+
+    def document_day(d):
+        """The day of a document: from its number when it has one, otherwise the day it was issued in Cairo.
+        A document filed under another month than it was typed in has no known day: the last day of its month."""
+        written = re.search(r"(?<!\d)(\d{1,2})-(\d{1,2})-(\d{4})(?!\d)", d.full_code or "")
+        try:
+            if written:
+                return date(int(written[3]), int(written[2]), int(written[1]))
+            day = cairo_time(d.created_at).date() if d.created_at else None
+            if day and (day.year, day.month) == (d.year, d.month):
+                return day
+            return date(d.year, d.month, calendar.monthrange(d.year, d.month)[1])
+        except (ValueError, TypeError):
+            return None
+
+    def periods(m):
+        """The choices of the attachment list: {key: (label, first day, last day)}."""
+        day = m.meeting_date
+        first = day.replace(day=1)
+        before = first - timedelta(days=1)                          # last day of the month before
+        previous = db.session.query(db.func.max(CouncilMeeting.meeting_date)).filter(
+            CouncilMeeting.office_code.in_(office_codes(m)), CouncilMeeting.deleted_at.is_(None), CouncilMeeting.id != m.id,
+            CouncilMeeting.council_name == m.council_name, CouncilMeeting.meeting_date < day).scalar()
+        out = {"month": (f"شهر الاجتماع: {MONTHS[day.month - 1]} {day.year}", first,
+                         day.replace(day=calendar.monthrange(day.year, day.month)[1]))}
+        if not previous or previous < before:                       # nothing is left of last month when the council met on its last day or later
+            since = previous if previous and previous >= before.replace(day=1) else None
+            start = since + timedelta(days=1) if since else before.replace(day=1) if previous else before.replace(day=min(day.day, before.day))
+            label = f"بعد اجتماع {since.day}/{since.month}" if since else f"من {start.day}/{start.month}"
+            out["last"] = (f"الشهر السابق: {MONTHS[before.month - 1]} {before.year} ({label})", start, before)
+        out["all"] = ("كل مستندات الجهة", None, None)
+        return out
 
     def renumber(m):
         for i, t in enumerate(sorted(m.topics, key=lambda t: (t.position, t.id or 0))):
@@ -348,17 +388,23 @@ def register(app, h):
     def council_documents(meeting_id):
         """Documents that can be attached to a topic."""
         from services.arabic_text import normalize
-        staff_meeting(meeting_id)
-        words, out = normalize(request.args.get("q")).split(), []
-        codes = [c for o in h.allowed_offices() for c in (("CSED", "HUEED") if o == "CSED" else (o,))]
-        for d in Document.query.filter(Document.office_code.in_(codes), Document.doc_type != "reserved").order_by(Document.created_at.desc()):
+        m = staff_meeting(meeting_id)
+        words, found, choices = normalize(request.args.get("q")).split(), [], periods(m)
+        period = request.args.get("period") if request.args.get("period") in choices else "month"
+        _label, first, last = choices[period]
+        columns = [getattr(Document, c) for c in ("id", "full_code", "subject", "file_title", "recipient", "filename", "doc_type", "month", "year",
+                                                  "created_at", "generated_filename", "generated_pdf_filename")]
+        for d in Document.query.filter(Document.office_code.in_(office_codes(m)), db.func.coalesce(Document.doc_type, "") != "reserved",
+                                       Document.id != (m.document_id or 0)).with_entities(*columns):
             name = d.generated_pdf_filename if d.doc_type == "scanned" else d.generated_filename
             text = normalize(f"{d.full_code} {d.subject or ''} {d.file_title or ''} {d.recipient or ''}")
-            if name and all(w in text for w in words):
-                out.append({"id": d.id, "code": d.full_code, "title": d.subject or d.file_title or d.filename})
-                if len(out) == 40:
-                    break
-        return jsonify(documents=out)
+            day = document_day(d)
+            if name and all(w in text for w in words) and (not first or (day and first <= day <= last)):
+                found.append((day or date.min, d.id, {"id": d.id, "code": d.full_code, "title": d.subject or d.file_title or d.filename,
+                                                      "day": f"{day.day}/{day.month}/{day.year}" if day else ""}))
+        found.sort(key=lambda row: row[:2], reverse=request.args.get("sort") != "old")
+        return jsonify(documents=[row[2] for row in found[:150]], total=len(found), period=period,
+                       periods=[{"key": key, "label": c[0]} for key, c in choices.items()])
 
     @app.route("/api/council/<int:meeting_id>/files", methods=["POST"])
     @login_required
@@ -370,8 +416,8 @@ def register(app, h):
         warning = None
         if request.form.get("document"):
             doc = db.session.get(Document, request.form.get("document", type=int) or 0)
-            if not doc or not h.can_access(doc.office_code):
-                return bad("المستند غير موجود.", 404)
+            if not doc or doc.office_code not in office_codes(m):
+                return bad("هذا المستند ليس من مستندات هذه الجهة.", 404)
             t.files.append(CouncilFile(doc_id=doc.id, label=(doc.subject or doc.file_title or doc.full_code)[:250]))
         else:
             upload = request.files.get("file")

@@ -3,7 +3,7 @@
 {% block page_title %}Council Meetings{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=3">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=4">
 <div class="rg">
   <div class="rg-head"><div><h2>المجلس رقم <span id="headNo">{{ m.number }}</span></h2><p class="lead-text"><a href="{{ url_for('council_list') }}">كل الاجتماعات</a> · يُحفظ كل تغيير تلقائياً <span id="saveNote" class="saved" role="status"></span></p></div>
     <a class="btn btn-navy" href="{{ url_for('council_present', meeting_id=m.id) }}"><i class="bi bi-easel2"></i> العرض على المجلس</a></div>
@@ -77,8 +77,11 @@
   <label class="f" for="tTitle">الموضوع</label><textarea class="form-control mb-2" id="tTitle" rows="4" required placeholder="بشأن…"></textarea>
   <label class="f" for="tDecision">القرار</label><textarea class="form-control" id="tDecision" rows="3"></textarea><div class="hint mb-2">يمكن تركه فارغاً وكتابته أثناء الجلسة.</div>
   <label class="f" for="docSearchBox">المرفقات (اختياري)</label><div id="attached"></div>
-  <div class="d-flex gap-2 mt-2 flex-wrap"><input type="search" class="form-control" id="docSearchBox" placeholder="ابحث في مستندات النظام لاختيار مرفق" style="flex:1;min-width:220px" autocomplete="off"><label class="btn btn-light border mb-0">رفع ملف<input type="file" id="attachFile" accept=".pdf,.docx,.jpg,.jpeg,.png" multiple hidden></label></div>
-  <div class="at-found" id="found" hidden></div>
+  <div class="d-flex gap-2 mt-2 flex-wrap"><input type="search" class="form-control" id="docSearchBox" placeholder="ابحث في مستندات هذه الجهة لاختيار مرفق" style="flex:1;min-width:220px" autocomplete="off"><label class="btn btn-light border mb-0">رفع ملف<input type="file" id="attachFile" accept=".pdf,.docx,.jpg,.jpeg,.png" multiple hidden></label></div>
+  <div id="docPicker" hidden><div class="at-tools">
+    <label>المستندات<select class="form-select form-select-sm" id="docPeriod"><option value="month">شهر الاجتماع</option></select></label>
+    <label>الترتيب<select class="form-select form-select-sm" id="docSort"><option value="new">التاريخ: الأحدث أولاً</option><option value="old">التاريخ: الأقدم أولاً</option></select></label></div>
+  <div class="at-found" id="found"></div></div>
   <p class="saved err mt-2 mb-0" id="tdError" role="alert"></p>
   <div class="d-flex gap-2 mt-3"><button class="btn btn-navy" id="tdSave">حفظ</button><button type="button" class="btn btn-light border" id="tdCancel">إلغاء</button></div></form></dialog>
 <dialog class="rg" id="ivDialog" aria-label="معاينة الرسالة"><iframe id="ivFrame" title="معاينة الرسالة" sandbox style="width:100%;height:min(68vh,640px);border:1px solid #cbd5e1;background:#fff"></iframe><button type="button" class="btn btn-light border mt-2" onclick="this.closest('dialog').close()">إغلاق</button></dialog>
@@ -89,9 +92,9 @@
 <script src="{{ url_for('static', filename='vendor/jszip-3.10.1.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/docx_pages.js') }}?v=1"></script>
-<script src="{{ url_for('static', filename='js/loading.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/loading.js') }}?v=2"></script>
 <script src="{{ url_for('static', filename='js/council_agenda.js') }}?v=2"></script>
 <script>window.COUNCIL = { data: {{ data|tojson }}, autoOpening: {{ auto_opening|tojson }}, maxFile: {{ max_file }}, minutes: {{ url_for('council_preview', meeting_id=m.id)|tojson }} };</script>
-<script src="{{ url_for('static', filename='js/council_edit.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/council_edit.js') }}?v=4"></script>
 <script src="{{ url_for('static', filename='js/council_invites.js') }}?v=1"></script>
 {% endblock %}

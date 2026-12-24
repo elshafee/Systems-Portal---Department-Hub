@@ -1,0 +1,766 @@
+"""
+council.py
+Council meetings: preparing the agenda, presenting it to the room, voting, and issuing the minutes.
+
+Who can do what
+  - staff signed in to the office: prepare, present, record decisions, issue the minutes;
+  - members in the room: open the meeting's own address (or QR code), see what is being presented and
+    its attachment, and vote after choosing their name. No account is needed, and the address shows
+    nothing before the session starts or after it ends.
+"""
+import json
+import os
+import secrets
+import uuid
+from datetime import date, datetime
+from types import SimpleNamespace
+
+from flask import abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
+from sqlalchemy.exc import IntegrityError
+
+import activity
+import council_invites
+from models import (CouncilFile, CouncilInvitation, CouncilMeeting, CouncilMember, CouncilTopic, CouncilVote, Document, TrashItem, db)
+from offices import get_current_office, get_office_by_code
+from services import council_minutes as minutes, stored_files
+from services.signatures import clean_signers, qr_png
+
+CHOICES = ("yes", "no", "abstain")
+OUTCOMES = ("", "accepted", "rejected", "deferred")
+ATTENDANCE = ("", "present", "absent", "excused")
+NAMES = {"CSED": "مجلس لجنة قطاع شئون خدمة المجتمع وتنمية البيئة"}
+
+
+def load(text):
+    try:
+        data = json.loads(text or "{}")
+    except ValueError:
+        data = {}
+    return data if isinstance(data, dict) else {}
+
+
+def clean(value, limit=20000):
+    return str(value or "").replace("\r", "").strip()[:limit]
+
+
+def academic_year(day):
+    start = day.year if day.month >= 9 else day.year - 1
+    return f"{start}-{start + 1}"
+
+
+def register(app, h):
+    login_required = h.login_required
+    vercel = os.environ.get("VERCEL") == "1"
+    max_file = 4_000_000 if vercel else 19_000_000      # Vercel refuses bigger requests and answers
+
+    def staff_meeting(meeting_id):
+        m = db.session.get(CouncilMeeting, meeting_id)
+        if not m or m.deleted_at:
+            abort(404)
+        if not h.can_access(m.office_code):
+            abort(403)
+        return m
+
+    def topic_of(m, topic_id):
+        t = db.session.get(CouncilTopic, topic_id or 0)
+        if not t or t.meeting_id != m.id:
+            abort(404)
+        return t
+
+    def bad(text, status=400):
+        return jsonify(error=text), status
+
+    def options_of(m):
+        o = load(m.options)
+        return {"signers": clean_signers(o.get("signers")), "with_skipped": o.get("with_skipped", True) is not False,
+                "show_votes": bool(o.get("show_votes"))}
+
+    def tally(t):
+        counts = {c: 0 for c in CHOICES}
+        for v in t.votes:
+            counts[v.choice] = counts.get(v.choice, 0) + 1
+        return counts
+
+    def numbers(m):
+        """{topic id: number shown to the room and printed}."""
+        rows = [{"id": t.id, "skipped": t.skipped} for t in m.topics]
+        return {t["id"]: n for n, t in minutes.numbered(rows, options_of(m)["with_skipped"])}
+
+    def file_info(f):
+        name = f.file_name
+        if f.doc_id:
+            doc = db.session.get(Document, f.doc_id)
+            name = (doc.generated_pdf_filename if doc.doc_type == "scanned" else doc.generated_filename) if doc else None
+        return {"id": f.id, "label": f.label, "ext": stored_files.extension(name)}
+
+    def topic_json(t, number=None):
+        return {"id": t.id, "n": number, "section": t.section, "title": t.title, "decision": t.decision, "skipped": t.skipped,
+                "voting": t.voting, "outcome": t.outcome, "files": [file_info(f) for f in t.files], "votes": tally(t)}
+
+    def minutes_data(m):
+        o = options_of(m)
+        return {**o, "number": m.number, "year": m.academic_year, "council_name": m.council_name, "date": m.meeting_date,
+                "time": m.meeting_time or "", "opening": m.opening or "", "dean": m.dean or "", "chair": m.chair or "",
+                "members": [{"name": p.name, "role": p.role, "attendance": p.attendance} for p in m.members],
+                "topics": [{"section": t.section, "title": t.title, "decision": t.decision, "skipped": t.skipped,
+                            "files": [f.label for f in t.files], "votes": tally(t) if t.votes else None} for t in m.topics]}
+
+    def renumber(m):
+        for i, t in enumerate(sorted(m.topics, key=lambda t: (t.position, t.id or 0))):
+            t.position = i
+
+    def copied_options(source):
+        """The signatures, and of the invitation what stays the same from one meeting to the next."""
+        o = load(source.options)
+        if isinstance(o.get("invite"), dict):
+            o["invite"] = {key: v for key, v in o["invite"].items() if key not in ("text", "clock", "base")}
+        return json.dumps(o, ensure_ascii=False)
+
+    # ── Meetings ─────────────────────────────────────────────────────────────
+    @app.route("/council")
+    @login_required
+    def council_list():
+        office = get_current_office()
+        if not h.can_access(office["code"]):
+            abort(403)
+        meetings = CouncilMeeting.query.filter_by(office_code=office["code"], deleted_at=None).order_by(
+            CouncilMeeting.meeting_date.desc(), CouncilMeeting.id.desc()).all()
+        docs = {d.id: d for d in Document.query.filter(Document.id.in_([m.document_id for m in meetings if m.document_id]))}
+        year = academic_year(date.today())
+        number = max([m.number for m in meetings if m.academic_year == year], default=0) + 1
+        return render_template("council_list.html", meetings=meetings, docs=docs, number=number, year=year,
+                               today=date.today().isoformat(), days=minutes.DAYS,
+                               name=meetings[0].council_name if meetings else NAMES.get(office["code"], f"مجلس {office['name']}"))
+
+    @app.route("/council/new", methods=["POST"])
+    @login_required
+    def council_new():
+        office, form = get_current_office(), request.form
+        if not h.can_access(office["code"]):
+            abort(403)
+        try:
+            day = datetime.strptime(form.get("date") or "", "%Y-%m-%d").date()
+        except ValueError:
+            flash("اختر تاريخ الاجتماع.", "warning")
+            return redirect(url_for("council_list"))
+        source = db.session.get(CouncilMeeting, form.get("copy_from", type=int) or 0)
+        if source and (source.office_code != office["code"] or source.deleted_at):
+            source = None
+        manager = f"السيد الأستاذ (م) الدكتور/ {office['manager_name']}، {office['manager_title']}"
+        signers = [{"title": office["manager_title"], "name": f"الأستاذ (م) الدكتور/ {office['manager_name']}"},
+                   {"title": "أمين المجلس", "name": ""}]
+        m = CouncilMeeting(
+            office_code=office["code"], number=max(1, min(form.get("number", 1, type=int), 9999)),
+            council_name=clean(form.get("name"), 300) or NAMES.get(office["code"], f"مجلس {office['name']}"),
+            academic_year=clean(form.get("year"), 20) or academic_year(day), meeting_date=day, meeting_time=clean(form.get("time"), 100),
+            dean=source.dean if source else "", chair=source.chair if source else manager,
+            options=copied_options(source) if source else json.dumps({"signers": signers}, ensure_ascii=False),
+            token=secrets.token_urlsafe(16), created_by=session["user"].get("name", ""))
+        if source:
+            m.members = [CouncilMember(position=p.position, name=p.name, role=p.role, can_vote=p.can_vote,
+                                       invitation=CouncilInvitation(email=p.invitation.email, token=secrets.token_urlsafe(20), reply="")
+                                       if p.invitation and p.invitation.email else None) for p in source.members]
+        db.session.add(m)
+        db.session.flush()
+        activity.note("council", m, "created", f"المجلس رقم {m.number}")
+        db.session.commit()
+        return redirect(url_for("council_edit", meeting_id=m.id))
+
+    @app.route("/council/<int:meeting_id>")
+    @login_required
+    def council_edit(meeting_id):
+        m = staff_meeting(meeting_id)
+        doc = db.session.get(Document, m.document_id) if m.document_id else None
+        return render_template("council_edit.html", m=m, doc=doc, data=meeting_json(m), max_file=max_file,
+                               auto_opening=minutes.opening_text({**minutes_data(m), "opening": ""}))
+
+    def meeting_json(m):
+        number = numbers(m)
+        return {"id": m.id, "number": m.number, "council_name": m.council_name, "academic_year": m.academic_year or "",
+                "date": m.meeting_date.isoformat(), "time": m.meeting_time or "", "opening": m.opening or "", "dean": m.dean or "",
+                "chair": m.chair or "", "status": m.status, **options_of(m),
+                "members": [{"id": p.id, "name": p.name, "role": p.role or "", "can_vote": p.can_vote, "attendance": p.attendance} for p in m.members],
+                "topics": [topic_json(t, number.get(t.id)) for t in m.topics]}
+
+    @app.route("/council/of/<int:doc_id>")
+    @login_required
+    def council_of_document(doc_id):
+        m = CouncilMeeting.query.filter_by(document_id=doc_id, deleted_at=None).first()
+        if not m:
+            flash("اجتماع هذا المحضر غير موجود. قد يكون في سلة المحذوفات.", "warning")
+            return redirect(url_for("documents"))
+        return redirect(url_for("council_edit", meeting_id=m.id))
+
+    @app.route("/council/<int:meeting_id>/delete", methods=["POST"])
+    @login_required
+    def council_delete(meeting_id):
+        m = staff_meeting(meeting_id)
+        if m.status == "live":
+            flash("أنهِ الجلسة أولاً ثم احذف الاجتماع.", "warning")
+            return redirect(url_for("council_list"))
+        m.deleted_at = datetime.utcnow()
+        activity.note("council", m, "deleted", f"المجلس رقم {m.number}")
+        db.session.commit()
+        flash("نُقل الاجتماع إلى سلة المحذوفات.", "info")
+        return redirect(url_for("council_list"))
+
+    # ── Preparing: every change is saved as it is made ───────────────────────
+    @app.route("/api/council/<int:meeting_id>/details", methods=["POST"])
+    @login_required
+    def council_details(meeting_id):
+        m, d = staff_meeting(meeting_id), request.get_json(silent=True) or {}
+        try:
+            day = datetime.strptime(str(d.get("date")), "%Y-%m-%d").date()
+            number = int(d.get("number"))
+        except (ValueError, TypeError):
+            return bad("راجع رقم المجلس وتاريخه.")
+        if not 1 <= number <= 9999 or not 1990 <= day.year <= date.today().year + 5:
+            return bad("راجع رقم المجلس وتاريخه.")
+        if not clean(d.get("council_name")):
+            return bad("اكتب اسم المجلس.")
+        m.number, m.meeting_date, m.council_name = number, day, clean(d.get("council_name"), 300)
+        m.academic_year, m.meeting_time = clean(d.get("academic_year"), 20), clean(d.get("time"), 100)
+        m.opening, m.dean, m.chair = clean(d.get("opening"), 3000), clean(d.get("dean"), 300), clean(d.get("chair"), 300)
+        m.options = json.dumps({**load(m.options), "signers": clean_signers(d.get("signers")), "with_skipped": bool(d.get("with_skipped")),
+                                "show_votes": bool(d.get("show_votes"))}, ensure_ascii=False)
+        db.session.commit()
+        return jsonify(ok=True, auto_opening=minutes.opening_text({**minutes_data(m), "opening": ""}), topics=meeting_json(m)["topics"])
+
+    @app.route("/api/council/<int:meeting_id>/members", methods=["POST"])
+    @login_required
+    def council_members(meeting_id):
+        m, rows = staff_meeting(meeting_id), (request.get_json(silent=True) or {}).get("members")
+        if not isinstance(rows, list) or len(rows) > 200:
+            return bad("قائمة الأعضاء غير صحيحة.")
+        known, keep = {p.id: p for p in m.members}, []
+        for row in rows:
+            row = row if isinstance(row, dict) else {}
+            name = " ".join(clean(row.get("name"), 200).split())
+            if not name:
+                continue
+            p = known.pop(row.get("id"), None) or CouncilMember()
+            p.position, p.name, p.role = len(keep), name, clean(row.get("role"), 100)
+            p.can_vote = row.get("can_vote", True) is not False
+            if p.id is None:                         # a page opened earlier must not undo an apology or a check-in
+                p.attendance = ""
+            keep.append(p)
+        if known:
+            CouncilVote.query.filter(CouncilVote.member_id.in_(list(known))).delete(synchronize_session=False)
+        m.members = keep
+        db.session.commit()
+        return jsonify(members=meeting_json(m)["members"])
+
+    @app.route("/api/council/<int:meeting_id>/topics", methods=["POST"])
+    @login_required
+    def council_topics(meeting_id):
+        """One change to the agenda: add, edit, delete, order, skip or import."""
+        m, d = staff_meeting(meeting_id), request.get_json(silent=True) or {}
+        action, new_id = d.get("action"), None
+        if action == "add":
+            title = clean(d.get("title"))
+            if not title:
+                return bad("اكتب الموضوع.")
+            section = clean(d.get("section"), 300)
+            same = [t.position for t in m.topics if t.section == section]
+            at = max(same) if same else max([t.position for t in m.topics], default=-1)
+            for t in m.topics:                       # joins the end of its committee
+                if t.position > at:
+                    t.position += 1
+            t = CouncilTopic(position=at + 1, section=section, title=title, decision=clean(d.get("decision")))
+            m.topics.append(t)
+            db.session.flush()
+            new_id = t.id
+        elif action == "edit":
+            t = topic_of(m, d.get("id"))
+            title = clean(d.get("title"))
+            if not title:
+                return bad("لا يمكن ترك الموضوع فارغاً.")
+            t.title, t.decision, t.section = title, clean(d.get("decision")), clean(d.get("section"), 300)
+        elif action == "section":
+            old, new = clean(d.get("old"), 300), clean(d.get("new"), 300)
+            for t in m.topics:
+                if t.section == old:
+                    t.section = new
+        elif action == "delete":
+            t = topic_of(m, d.get("id"))
+            files = [f.file_name for f in t.files if f.file_name]
+            state = load(m.state)
+            if state.get("topic") == t.id:
+                m.state = json.dumps({**state, "topic": None, "file": None})
+            m.topics.remove(t)
+            db.session.commit()
+            for name in files:
+                h.delete_file(name, h.upload_folder, m.office_code)
+        elif action == "skip":
+            topic_of(m, d.get("id")).skipped = bool(d.get("skipped"))
+        elif action == "order":
+            rows = d.get("order") if isinstance(d.get("order"), list) else []
+            known = {t.id: t for t in m.topics}
+            if {r.get("id") for r in rows if isinstance(r, dict)} != set(known):
+                return bad("تغيرت قائمة الموضوعات من جهاز آخر. حدّث الصفحة.", 409)
+            for i, r in enumerate(rows):
+                known[r["id"]].position, known[r["id"]].section = i, clean(r.get("section"), 300)
+        elif action == "lines":
+            found = minutes.read_lines(clean(d.get("text"), 200000))
+            if not found:
+                return bad("اكتب موضوعاً واحداً على الأقل.")
+            append_topics(m, found)
+        else:
+            return bad("طلب غير معروف.")
+        db.session.flush()
+        db.session.refresh(m, ["topics"])
+        renumber(m)
+        db.session.commit()
+        db.session.refresh(m, ["topics"])
+        return jsonify(topics=meeting_json(m)["topics"], id=new_id)
+
+    def append_topics(m, found):
+        last = m.topics[-1].section if m.topics else ""
+        at = len(m.topics)
+        for i, t in enumerate(found[:500]):
+            section = last if t["section"] is None else t["section"]
+            m.topics.append(CouncilTopic(position=at + i, section=clean(section, 300), title=clean(t["title"]), decision=clean(t["decision"])))
+
+    @app.route("/api/council/<int:meeting_id>/import", methods=["POST"])
+    @login_required
+    def council_import(meeting_id):
+        m, upload = staff_meeting(meeting_id), request.files.get("file")
+        if not upload or stored_files.extension(upload.filename) != "docx":
+            return bad("اختر ملف Word بصيغة .docx.")
+        try:
+            found = minutes.read_docx(upload.read())
+        except Exception:
+            app.logger.exception("Could not read minutes for council %s", m.id)
+            return bad("تعذر قراءة الملف. تأكد أنه ملف Word سليم.")
+        if not found["topics"]:
+            return bad("لم أجد في الملف جدول «الموضوع / القرار».")
+        append_topics(m, found["topics"])
+        added = 0
+        if not m.members:
+            m.members = [CouncilMember(position=i, name=clean(p["name"], 200), role=clean(p["role"], 100)) for i, p in enumerate(found["members"][:200])]
+            added = len(m.members)
+        db.session.commit()
+        return jsonify(**{k: meeting_json(m)[k] for k in ("topics", "members")}, added=len(found["topics"]), people=added)
+
+    # ── Attachments ──────────────────────────────────────────────────────────
+    @app.route("/api/council/<int:meeting_id>/documents")
+    @login_required
+    def council_documents(meeting_id):
+        """Documents that can be attached to a topic."""
+        from services.arabic_text import normalize
+        staff_meeting(meeting_id)
+        words, out = normalize(request.args.get("q")).split(), []
+        codes = [c for o in h.allowed_offices() for c in (("CSED", "HUEED") if o == "CSED" else (o,))]
+        for d in Document.query.filter(Document.office_code.in_(codes), Document.doc_type != "reserved").order_by(Document.created_at.desc()):
+            name = d.generated_pdf_filename if d.doc_type == "scanned" else d.generated_filename
+            text = normalize(f"{d.full_code} {d.subject or ''} {d.file_title or ''} {d.recipient or ''}")
+            if name and all(w in text for w in words):
+                out.append({"id": d.id, "code": d.full_code, "title": d.subject or d.file_title or d.filename})
+                if len(out) == 40:
+                    break
+        return jsonify(documents=out)
+
+    @app.route("/api/council/<int:meeting_id>/files", methods=["POST"])
+    @login_required
+    def council_add_file(meeting_id):
+        m = staff_meeting(meeting_id)
+        t = topic_of(m, request.form.get("topic", type=int))
+        if len(t.files) >= 10:
+            return bad("الحد الأقصى 10 مرفقات للموضوع.")
+        warning = None
+        if request.form.get("document"):
+            doc = db.session.get(Document, request.form.get("document", type=int) or 0)
+            if not doc or not h.can_access(doc.office_code):
+                return bad("المستند غير موجود.", 404)
+            t.files.append(CouncilFile(doc_id=doc.id, label=(doc.subject or doc.file_title or doc.full_code)[:250]))
+        else:
+            upload = request.files.get("file")
+            if not upload or not upload.filename:
+                return bad("اختر ملفاً.")
+            try:
+                name, label, warning = stored_files.save_upload(upload, h.upload_folder, f"Council_{m.id}", m.office_code, f"{m.meeting_date:%m-%Y}")
+            except ValueError as e:
+                return bad(str(e))
+            t.files.append(CouncilFile(file_name=name, label=label.rsplit(".", 1)[0][:250] or "مرفق"))
+        db.session.commit()
+        return jsonify(topic=topic_json(t, numbers(m).get(t.id)), warning=warning)
+
+    @app.route("/api/council/<int:meeting_id>/files/<int:file_id>", methods=["POST"])
+    @login_required
+    def council_change_file(meeting_id, file_id):
+        m, d = staff_meeting(meeting_id), request.get_json(silent=True) or {}
+        f = db.session.get(CouncilFile, file_id)
+        if not f:
+            abort(404)
+        t = topic_of(m, f.topic_id)
+        if d.get("action") == "delete":
+            name = f.file_name
+            t.files.remove(f)
+            db.session.commit()
+            if name:
+                h.delete_file(name, h.upload_folder, m.office_code)
+        else:
+            f.label = " ".join(clean(d.get("label"), 250).split()) or f.label
+            db.session.commit()
+        return jsonify(topic=topic_json(t, numbers(m).get(t.id)))
+
+    def send_attachment(m, f):
+        if f.doc_id:
+            doc = db.session.get(Document, f.doc_id)
+            if not doc:
+                abort(404)
+            name, folder, code = (doc.generated_pdf_filename if doc.doc_type == "scanned" else doc.generated_filename), h.generated_folder, doc.office_code
+        else:
+            name, folder, code = f.file_name, h.upload_folder, m.office_code
+        label = f.label[:80]
+        db.session.close()       # give the connection back: fetching from OneDrive can take seconds
+        path = stored_files.local_path(name, folder, code)
+        if not path:
+            abort(404)
+        ext = stored_files.extension(path)
+        r = send_file(path, mimetype=stored_files.MIME.get(ext, "application/octet-stream"), download_name=f"{label}.{ext}")
+        r.headers["Cache-Control"] = "private, max-age=600"
+        r.headers["X-Content-Type-Options"] = "nosniff"
+        return r
+
+    @app.route("/council/<int:meeting_id>/file/<int:file_id>")
+    @login_required
+    def council_file(meeting_id, file_id):
+        m, f = staff_meeting(meeting_id), db.session.get(CouncilFile, file_id)
+        if not f:
+            abort(404)
+        topic_of(m, f.topic_id)
+        return send_attachment(m, f)
+
+    # ── Minutes ──────────────────────────────────────────────────────────────
+    def write_minutes(m, path, code):
+        office = get_office_by_code(m.office_code)
+        minutes.build(os.path.join(h.base_dir, office["template"]), path, code, minutes_data(m))
+
+    def next_code(m, serial=None):
+        from services.numbering import build_full_code, get_next_serial
+        d = m.meeting_date
+        serial = serial or get_next_serial(d.month, d.year, office_code=m.office_code)
+        return serial, build_full_code(serial, d.month, d.year, office_code=m.office_code, day=d.day)
+
+    @app.route("/council/<int:meeting_id>/minutes.docx")
+    @login_required
+    def council_preview(meeting_id):
+        import io
+        m = staff_meeting(meeting_id)
+        doc = db.session.get(Document, m.document_id) if m.document_id else None
+        out = io.BytesIO()
+        write_minutes(m, out, doc.full_code if doc else next_code(m)[1])
+        out.seek(0)
+        r = send_file(out, mimetype=stored_files.MIME["docx"], as_attachment=request.args.get("download") == "1",
+                      download_name=f"Minutes_{m.number}_{m.meeting_date}.docx")
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    @app.route("/council/<int:meeting_id>/issue", methods=["POST"])
+    @login_required
+    def council_issue(meeting_id):
+        """Give the minutes a number in the office register, or rebuild them under the same number."""
+        from services.numbering import serial_taken
+        m = staff_meeting(meeting_id)
+        back = redirect(url_for("council_edit", meeting_id=m.id) + "#minutes")
+        if not m.topics:
+            flash("أضف الموضوعات أولاً.", "warning")
+            return back
+        doc = db.session.get(Document, m.document_id) if m.document_id else None
+        if m.document_id and not doc and TrashItem.query.filter_by(doc_id=m.document_id).first():
+            flash("محضر هذا الاجتماع في سلة المحذوفات. استعده أولاً ليحتفظ برقمه.", "warning")
+            return back
+        if doc:
+            serial, code = doc.serial_number, doc.full_code
+            if (doc.month, doc.year) != (m.meeting_date.month, m.meeting_date.year):
+                flash(f"تغيّر شهر الاجتماع بعد الإصدار، والمحضر يحمل الرقم {code}. أعد التاريخ أو احذف المحضر ثم أصدره من جديد.", "warning")
+                return back
+            code = next_code(m, serial)[1]               # the day may have changed
+        else:
+            typed = (request.form.get("serial") or "").strip()
+            if typed and (not typed.isdecimal() or not 1 <= int(typed) <= 999999):
+                flash("رقم المحضر غير صحيح.", "danger")
+                return back
+            serial, code = next_code(m, int(typed) if typed else None)
+            if serial_taken(serial, m.meeting_date.month, m.meeting_date.year, m.office_code):
+                flash(f"الرقم {serial} مستخدم بالفعل في هذا الشهر.", "danger")
+                return back
+        name = f"Council_{code.replace(' ', '_')}.docx"
+        path = os.path.join(h.generated_folder, name)
+        fresh = f"{path}.{uuid.uuid4().hex[:6]}.docx"
+        try:
+            write_minutes(m, fresh, code)
+            os.replace(fresh, path)                      # the old file stays until the new one is complete
+        except Exception:
+            app.logger.exception("Could not write the minutes of council %s", m.id)
+            flash("تعذر إنشاء المحضر، ولم يتغير شيء.", "danger")
+            return back
+        warning = None
+        if os.environ.get("ONEDRIVE_SHARE_URL"):
+            from services.onedrive import upload_file_to_share
+            if not upload_file_to_share(path, name, office_code=m.office_code):
+                if vercel:
+                    flash("تعذر الحفظ على OneDrive، ولم يصدر المحضر. حاول مرة أخرى.", "danger")
+                    return back
+                warning = "حُفظ المحضر على هذا الجهاز، لكن تعذر رفعه إلى OneDrive."
+        user, old, new = session["user"], doc.generated_filename if doc else None, doc is None
+        if new:
+            doc = Document(office_code=m.office_code, doc_type="council", filename=name, username=user.get("name", ""), email=user.get("email", ""))
+            db.session.add(doc)
+        doc.serial_number, doc.full_code, doc.month, doc.year = serial, code, m.meeting_date.month, m.meeting_date.year
+        doc.generated_filename, doc.filename = name, name
+        doc.subject = f"محضر اجتماع المجلس رقم ({m.number}) للعام الأكاديمي {m.academic_year or ''}".strip()
+        doc.file_title, doc.sender = f"{doc.subject} - {m.council_name}"[:250], m.chair
+        doc.status = "approved" if h.is_admin() else "pending"
+        from services.onedrive import get_word_online_url
+        doc.sharepoint_url = get_word_online_url(name, office_code=m.office_code)
+        db.session.flush()
+        m.document_id = doc.id
+        activity.note("council", m, "issued", code)
+        db.session.commit()
+        if old and old != name:
+            h.delete_file(old, h.generated_folder, m.office_code)
+        if warning:
+            flash(warning, "warning")
+        flash(f"{'صدر' if new else 'تم تحديث'} المحضر برقم {code}." + ("" if doc.status == "approved" else " وهو بانتظار اعتماد المدير."), "success")
+        return back
+
+    # ── Presenting ───────────────────────────────────────────────────────────
+    def member_of(m):
+        """The member this device answers for, or None."""
+        mine = (session.get("council") or {}).get(str(m.id))
+        if not mine:
+            return None
+        p = db.session.get(CouncilMember, mine[0])
+        return p if p and p.meeting_id == m.id and p.device_key and p.device_key == mine[1] else None
+
+    def room_json(m):
+        """What everyone in the room sees."""
+        state = load(m.state)
+        out = {"status": m.status, "name": m.council_name, "number": m.number, "year": m.academic_year or "",
+               "day": f"{minutes.DAYS[m.meeting_date.weekday()]} {minutes.day_text(m.meeting_date)}", "topic": None, "end": False}
+        if m.status != "live":
+            return out
+        number = numbers(m)
+        out.update(total=len(number), end=state.get("topic") == "end")
+        t = next((t for t in m.topics if t.id == state.get("topic")), None)
+        if t:
+            shown = topic_json(t, number.get(t.id))
+            if t.voting != "closed":
+                shown["votes"] = None                # no running totals: they would influence the vote
+            shown["voted"] = len(t.votes)
+            out["topic"] = shown
+            out["voters"] = sum(p.can_vote for p in m.members)
+            if any(f.id == state.get("file") for f in t.files):
+                out["file"], out["page"] = state["file"], state.get("page", 1)
+        return out
+
+    def console_json(m):
+        voted = {}
+        current = load(m.state).get("topic")
+        for t in m.topics:
+            if t.id == current:
+                voted = {v.member_id for v in t.votes}
+        number = numbers(m)
+        return {"room": room_json(m), "topics": [topic_json(t, number.get(t.id)) for t in m.topics],
+                "members": [{"id": p.id, "name": p.name, "can_vote": p.can_vote, "attendance": p.attendance,
+                             "online": bool(p.device_key), "voted": p.id in voted} for p in m.members]}
+
+    def base_address():
+        base = (os.environ.get("PUBLIC_BASE_URL") or request.host_url).rstrip("/")
+        return base.replace("http://", "https://", 1) if vercel else base
+
+    def room_address(m):
+        return f"{base_address()}/c/{m.token}"
+
+    @app.route("/council/<int:meeting_id>/present")
+    @login_required
+    def council_present(meeting_id):
+        m = staff_meeting(meeting_id)
+        return render_template("council_present.html", m=m, data=console_json(m), address=room_address(m))
+
+    @app.route("/council/<int:meeting_id>/screen")
+    @login_required
+    def council_screen(meeting_id):
+        m = staff_meeting(meeting_id)
+        return render_template("council_room.html", m=m, screen=True, address=room_address(m))
+
+    @app.route("/council/<int:meeting_id>/qr.png")
+    @login_required
+    def council_qr(meeting_id):
+        r = send_file(qr_png(room_address(staff_meeting(meeting_id))), mimetype="image/png")
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    @app.route("/api/council/<int:meeting_id>/live", methods=["GET", "POST"])
+    @login_required
+    def council_live(meeting_id):
+        m = staff_meeting(meeting_id)
+        if request.method == "GET":
+            return jsonify(console_json(m))
+        d = request.get_json(silent=True) or {}
+        action, state = d.get("action"), load(m.state)
+        if action == "start":
+            if not m.topics:
+                return bad("أضف الموضوعات أولاً.")
+            m.status = "live"
+            state = {"topic": None, "file": None}
+            for p in m.members:                      # came in through the personal link before the start
+                if p.device_key and not p.attendance:
+                    p.attendance = "present"
+            activity.note("council", m, "started")
+        elif action == "finish":
+            m.status = "closed"
+            for t in m.topics:
+                if t.voting == "open":
+                    t.voting = "closed"
+            activity.note("council", m, "ended")
+        elif action == "new_link":
+            m.token = secrets.token_urlsafe(16)
+            for p in m.members:
+                p.device_key = None
+        elif action == "release":
+            p = next((p for p in m.members if p.id == d.get("member")), None)
+            if p:
+                p.device_key = None
+        elif action == "attendance":
+            p = next((p for p in m.members if p.id == d.get("member")), None)
+            if p and d.get("value") in ATTENDANCE:
+                p.attendance = d["value"]
+        elif m.status != "live":
+            return bad("ابدأ الجلسة أولاً.", 409)
+        elif action == "show":
+            target = d.get("topic")
+            if target not in (None, "end"):
+                t = topic_of(m, target)
+                t.skipped = False                    # presenting a skipped topic brings it back
+            for t in m.topics:                       # leaving a topic closes its vote
+                if t.voting == "open" and t.id != target:
+                    t.voting = "closed"
+            state = {"topic": target, "file": None}
+        elif action == "file":
+            t = topic_of(m, state.get("topic") if isinstance(state.get("topic"), int) else 0)
+            state["file"] = d.get("file") if any(f.id == d.get("file") for f in t.files) else None
+            state["page"] = 1
+        elif action == "page":
+            state["page"] = max(1, min(int(d.get("page") or 1), 2000))
+        elif action in ("vote_open", "vote_close", "vote_reset", "decide", "skip"):
+            t = topic_of(m, d.get("topic"))
+            if action == "vote_open":
+                if t.id != state.get("topic"):
+                    return bad("اعرض الموضوع أولاً ثم افتح التصويت.", 409)
+                if not any(p.can_vote for p in m.members):
+                    return bad("أضف الأعضاء الذين لهم حق التصويت أولاً.")
+                t.voting, t.outcome = "open", ""
+            elif action == "vote_close":
+                t.voting = "closed"
+            elif action == "vote_reset":
+                t.votes, t.voting, t.outcome = [], "", ""
+            elif action == "decide":
+                if d.get("outcome") not in OUTCOMES:
+                    return bad("قرار غير معروف.")
+                t.outcome, t.decision = d["outcome"], clean(d.get("decision"))
+                if t.voting == "open":
+                    t.voting = "closed"
+            else:
+                t.skipped = bool(d.get("skipped"))
+                if t.voting == "open":
+                    t.voting = "closed"
+        else:
+            return bad("طلب غير معروف.")
+        m.state = json.dumps(state)
+        db.session.commit()
+        db.session.refresh(m)
+        return jsonify(**console_json(m), address=room_address(m))
+
+    # ── The members' page ────────────────────────────────────────────────────
+    def room_or_404(token):
+        m = CouncilMeeting.query.filter_by(token=token[:40]).first()
+        if not m or m.deleted_at:
+            abort(404)
+        return m
+
+    @app.route("/c/<token>")
+    def council_room(token):
+        m = room_or_404(token)
+        page = app.make_response(render_template("council_room.html", m=m, screen=False, address=None))
+        page.headers.update({"X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+        return page
+
+    @app.route("/c/<token>/state")
+    def council_state(token):
+        m = room_or_404(token)
+        out, me = room_json(m), member_of(m)
+        if me:
+            vote = CouncilVote.query.filter_by(topic_id=out["topic"]["id"], member_id=me.id).first() if out["topic"] else None
+            out["me"] = {"name": me.name, "can_vote": me.can_vote, "choice": vote.choice if vote else None}
+        elif m.status == "live":
+            out["names"] = [{"id": p.id, "name": p.name, "taken": bool(p.device_key)} for p in m.members]
+        r = jsonify(out)
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    @app.route("/c/<token>/join", methods=["POST"])
+    def council_join(token):
+        m, d = room_or_404(token), request.get_json(silent=True) or {}
+        if m.status != "live":
+            return bad("الجلسة لم تبدأ بعد.", 409)
+        mine = dict(session.get("council") or {})
+        if d.get("leave"):
+            me = member_of(m)
+            if me:
+                me.device_key = None
+                db.session.commit()
+            mine.pop(str(m.id), None)
+            session["council"] = mine
+            return jsonify(ok=True)
+        if member_of(m):
+            return bad("هذا الجهاز مسجل باسم عضو بالفعل.", 409)
+        key = secrets.token_urlsafe(16)
+        # Taken in one statement, so two phones can never hold the same name
+        taken = CouncilMember.query.filter_by(id=d.get("member") if isinstance(d.get("member"), int) else 0, meeting_id=m.id, device_key=None).update(
+            {"device_key": key}, synchronize_session=False)
+        if not taken:
+            db.session.rollback()
+            return bad("هذا الاسم مستخدم على جهاز آخر. اطلب من مدير الجلسة تحريره.", 409)
+        CouncilMember.query.filter_by(id=d["member"], attendance="").update({"attendance": "present"}, synchronize_session=False)
+        db.session.commit()
+        mine[str(m.id)] = [d["member"], key]
+        session["council"] = dict(list(mine.items())[-10:])
+        return jsonify(ok=True)
+
+    @app.route("/c/<token>/vote", methods=["POST"])
+    def council_vote(token):
+        m, d = room_or_404(token), request.get_json(silent=True) or {}
+        me = member_of(m)
+        if not me or not me.can_vote:
+            return bad("اختر اسمك أولاً." if not me else "ليس لك حق التصويت في هذا الاجتماع.", 403)
+        t = topic_of(m, load(m.state).get("topic") if isinstance(load(m.state).get("topic"), int) else 0)
+        if m.status != "live" or t.voting != "open" or d.get("topic") != t.id:
+            return bad("التصويت على هذا الموضوع مغلق.", 409)
+        if d.get("choice") not in CHOICES:
+            return bad("اختيار غير معروف.")
+        for _attempt in range(2):                    # two quick taps may both try to add the first vote
+            vote = CouncilVote.query.filter_by(topic_id=t.id, member_id=me.id).first()
+            if vote:
+                vote.choice = d["choice"]
+            else:
+                db.session.add(CouncilVote(topic_id=t.id, member_id=me.id, choice=d["choice"]))
+            try:
+                db.session.commit()
+                return jsonify(ok=True, choice=d["choice"])
+            except IntegrityError:
+                db.session.rollback()
+        return bad("لم يُسجل صوتك. حاول مرة أخرى.", 409)
+
+    @app.route("/c/<token>/file/<int:file_id>")
+    def council_room_file(token, file_id):
+        """Members can open the attachments of the topic being presented, nothing else."""
+        m, f = room_or_404(token), db.session.get(CouncilFile, file_id)
+        if m.status != "live" or not f or f.topic_id != load(m.state).get("topic"):
+            abort(404)
+        return send_attachment(m, f)
+
+    council_invites.register(app, h, SimpleNamespace(staff_meeting=staff_meeting, bad=bad, load=load, clean=clean, numbers=numbers,
+                                                     base_address=base_address))

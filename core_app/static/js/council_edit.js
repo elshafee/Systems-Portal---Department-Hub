@@ -70,7 +70,7 @@
   let editing = null, staged = [], saving = false;
   function drawAttached() {
     const rows = [...(editing?.files || []).map(f => [f.label, async () => { if (!confirm('إزالة هذا المرفق من الموضوع؟')) return; try { updateTopic((await api('files/' + f.id, { action: 'delete' })).topic); } catch (e) { $('tdError').textContent = e.message; } }]),
-      ...staged.map(s => [s.label + ' (يُضاف عند الحفظ)', () => { staged = staged.filter(x => x !== s); drawAttached(); }])];
+      ...staged.map(s => [s.label + ' (يُضاف عند الحفظ)', () => { staged = staged.filter(x => x !== s); drawAttached(); if (!$('docPicker').hidden) findDocuments(); }])];
     $('attached').replaceChildren(...rows.map(([label, remove]) => { const r = el('div', 'at-row'), b = el('button', 'btn btn-sm btn-link text-danger p-0', 'إزالة'); b.type = 'button'; b.onclick = remove; r.append(el('span', '', '📎 ' + label), b); return r; }));
   }
   function updateTopic(t) { topics = topics.map(x => x.id === t.id ? t : x); if (editing) editing = t; drawTopics(); drawAttached(); }
@@ -78,7 +78,7 @@
     editing = t; staged = [];
     $('tdTitle').textContent = t ? `تعديل الموضوع ${t.n ? `(${t.n})` : ''}` : 'إضافة موضوع';
     $('tSection').value = t ? t.section : topics.at(-1)?.section ?? 'الموضوعات العامة';
-    $('tTitle').value = t?.title || ''; $('tDecision').value = t?.decision || ''; $('docSearchBox').value = ''; $('found').hidden = true; $('tdError').textContent = '';
+    $('tTitle').value = t?.title || ''; $('tDecision').value = t?.decision || ''; $('docSearchBox').value = ''; $('docPeriod').value = 'month'; $('docPicker').hidden = true; $('tdError').textContent = '';
     drawAttached(); $('topicDialog').showModal(); $('tTitle').focus();
   }
   $('addTopic').onclick = () => editTopic(null); $('tdCancel').onclick = () => $('topicDialog').close();
@@ -107,17 +107,29 @@
   };
   let timer, asked = 0;
   async function findDocuments() {
-    const mine = ++asked;
-    if ($('found').hidden) { $('found').hidden = false; $('found').replaceChildren(Loading.note('جارٍ البحث…')); }
+    const mine = ++asked, box = $('found');
+    if ($('docPicker').hidden) { $('docPicker').hidden = false; box.replaceChildren(Loading.note('جارٍ البحث…')); }
+    const done = Loading.start(null);
     try {
-      const r = await fetch(`/api/council/${C.data.id}/documents?` + new URLSearchParams({ q: $('docSearchBox').value }));
-      const list = (await r.json()).documents; if (mine !== asked) return;
-      $('found').hidden = false;
-      $('found').replaceChildren(...(list.length ? list.map(d => { const b = el('button'), c = el('span', 'rg-code', d.code); b.type = 'button'; b.append(c, ' ' + d.title);
-        b.onclick = () => { if (!staged.some(s => s.document === d.id)) staged.push({ document: d.id, label: d.title }); $('found').hidden = true; $('docSearchBox').value = ''; drawAttached(); }; return b; }) : [el('p', 'hint p-2 m-0', 'لا توجد مستندات مطابقة.')]));
-    } catch { $('found').hidden = true; }
+      await saveDetails.now();                        // the list follows the meeting's date
+      const r = await fetch(`/api/council/${C.data.id}/documents?` + new URLSearchParams({ q: $('docSearchBox').value, period: $('docPeriod').value, sort: $('docSort').value }));
+      if (!r.ok) throw new Error();
+      const d = await r.json(); if (mine !== asked) return;
+      $('docPeriod').replaceChildren(...d.periods.map(p => new Option(p.label, p.key, false, p.key === d.period)));
+      const rows = d.documents.map(x => {
+        const b = el('button'), on = () => staged.some(s => s.document === x.id), mark = () => { b.classList.toggle('on', on()); b.setAttribute('aria-pressed', on()); };
+        b.type = 'button'; b.append(el('span', 'rg-code', x.code), el('span', 't', x.title), el('time', '', x.day)); mark();
+        b.onclick = () => { staged = on() ? staged.filter(s => s.document !== x.id) : [...staged, { document: x.id, label: x.title }]; mark(); drawAttached(); };
+        return b;
+      });
+      if (!rows.length) rows.push(el('p', 'hint p-2 m-0', $('docSearchBox').value ? 'لا توجد مستندات مطابقة في هذه الفترة.' : 'لا توجد مستندات في هذه الفترة. اختر فترة أخرى من القائمة.'));
+      if (d.total > d.documents.length) rows.push(el('p', 'hint p-2 m-0', `تظهر ${d.documents.length} من ${d.total}. اكتب كلمة في البحث لتضييق القائمة.`));
+      box.replaceChildren(...rows);
+    } catch { if (mine === asked) box.replaceChildren(el('p', 'hint p-2 m-0', 'تعذر تحميل المستندات. حاول مرة أخرى.')); }
+    finally { done(); }
   }
-  $('docSearchBox').onfocus = findDocuments; $('docSearchBox').oninput = () => { clearTimeout(timer); timer = setTimeout(findDocuments, 250); };
+  $('docSearchBox').onfocus = $('docSearchBox').onclick = () => { if ($('docPicker').hidden) findDocuments(); }; $('docSearchBox').oninput = () => { clearTimeout(timer); timer = setTimeout(findDocuments, 250); };
+  $('docPeriod').onchange = $('docSort').onchange = findDocuments;
   $('docSearchBox').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
 
   // ── Paste and import ──

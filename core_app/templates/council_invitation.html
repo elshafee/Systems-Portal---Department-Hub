@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=3">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=4">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/loading.css') }}?v=1">
 <style>
   body { margin:0; background:#f5f4f0; font-family:'Times New Roman',Times,serif; color:#0f2744; padding:20px 14px; font-size:18px; line-height:1.6; }
   main { background:#fff; border-top:5px solid #947D27; max-width:640px; margin:0 auto; padding:24px; box-sizing:border-box; box-shadow:0 10px 40px rgba(15,39,68,.1); }
@@ -26,4 +27,4 @@
 {% if picked and not i.reply %}<p class="sub" style="margin:8px 0 0">اضغط الزر لتأكيد الرد.</p>{% endif %}
 <label for="note">سبب الاعتذار (اختياري)</label><textarea id="note" name="note" rows="2" maxlength="500">{{ i.note or '' }}</textarea></form>
 {% if topics %}<h2>جدول الأعمال</h2><table>{% set ns = namespace(s=none) %}{% for n, s, t in topics %}{% if s != ns.s %}{% set ns.s = s %}{% if s %}<tr class="sec"><td colspan="2">{{ s }}</td></tr>{% endif %}{% endif %}<tr><td>({{ n }})</td><td>{{ t }}</td></tr>{% endfor %}</table>{% endif %}
-{% endif %}</main><script src="{{ url_for('static', filename='js/loading.js') }}?v=1"></script></body></html>
+{% endif %}</main><script src="{{ url_for('static', filename='js/loading.js') }}?v=2"></script></body></html>

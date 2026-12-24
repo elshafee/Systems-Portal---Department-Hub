@@ -3,7 +3,7 @@
 {% block page_title %}Council Meetings{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=3">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=4">
 <div class="rg">
   <div class="rg-head"><div><h2>اجتماعات المجلس</h2><p class="lead-text">جهّز الموضوعات، واعرضها على الحاضرين، ثم أصدر المحضر.</p></div>
     <button type="button" class="btn btn-navy" onclick="document.getElementById('newMeeting').showModal()"><i class="bi bi-plus-lg"></i> اجتماع جديد</button></div>
@@ -34,4 +34,4 @@
   </div><div class="d-flex gap-2 mt-3"><button class="btn btn-navy">إنشاء</button><button type="button" class="btn btn-light border" onclick="this.closest('dialog').close()">إلغاء</button></div></form></dialog>
 {% endblock %}
 
-{% block scripts %}<script src="{{ url_for('static', filename='js/loading.js') }}?v=1"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/loading.js') }}?v=2"></script>{% endblock %}

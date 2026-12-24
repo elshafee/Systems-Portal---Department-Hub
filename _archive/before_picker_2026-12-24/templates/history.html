@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+{% block page_title %}History{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
+<div class="rg">
+  <div class="rg-head"><div><h2>سجل التعديلات</h2><p class="lead-text">{% if item_id %}كل ما حدث لهذا العنصر. <a href="{{ url_for('history') }}">عرض سجل القسم كله</a>{% else %}من أنشأ وعدّل واعتمد وحذف في {{ CURRENT_OFFICE.name }}. يبدأ السجل من تاريخ إضافة هذه الميزة.{% endif %}</p></div></div>
+  <div class="rg-card">
+    {% if rows %}
+    <div class="rg-scroll"><table class="rg-table"><thead><tr><th>الوقت</th><th>المستخدم</th><th>الإجراء</th><th>المستند</th><th>التفاصيل</th></tr></thead><tbody>
+    {% for r in rows %}
+      <tr><td style="white-space:nowrap" dir="ltr">{{ local(r.at).strftime('%d/%m/%Y %H:%M') }}</td><td>{{ r.user_name }}<div class="hint">{{ r.user_email }}</div></td>
+        <td><strong style="color:{{ actions.get(r.action, (r.action, '#475569'))[1] }}">{{ actions.get(r.action, (r.action, ''))[0] }}</strong></td>
+        <td>{% if r.item_id %}<a href="{{ url_for('history', kind=r.kind, id=r.item_id) }}" class="{{ 'rg-code' if r.kind != 'council' }}">{{ r.item_code }}</a>{% else %}{{ r.item_code }}{% endif %}</td>
+        <td>{{ r.detail or '' }}</td></tr>
+    {% endfor %}</tbody></table></div>
+    <div class="d-flex gap-2 mt-3">
+      {% if page > 1 %}<a class="btn btn-sm btn-light border" href="{{ url_for('history', page=page-1, id=item_id, kind=kind) }}">الأحدث</a>{% endif %}
+      {% if more %}<a class="btn btn-sm btn-light border" href="{{ url_for('history', page=page+1, id=item_id, kind=kind) }}">الأقدم</a>{% endif %}
+    </div>
+    {% else %}<div class="rg-empty"><i class="bi bi-clock-history"></i>لا توجد أحداث مسجلة بعد.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}
