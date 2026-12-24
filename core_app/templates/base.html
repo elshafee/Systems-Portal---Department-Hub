@@ -877,6 +877,9 @@
         class="{{ 'active' if request.endpoint and request.endpoint.startswith('ai_') else '' }}">
         <i class="bi bi-stars"></i> AI Content Generator
       </a>
+      <a href="{{ url_for('index', pdf=1) }}">
+        <i class="bi bi-file-earmark-pdf"></i> Reformat PDF Report
+      </a>
       <a href="{{ url_for('stamp') }}" class="{{ 'active' if request.endpoint == 'stamp' else '' }}">
         <i class="bi bi-upc-scan"></i> Number Scanned PDF
       </a>
@@ -885,6 +888,25 @@
       </a>
       <a href="{{ url_for('tracking') }}" class="{{ 'active' if request.endpoint == 'tracking' else '' }}">
         <i class="bi bi-send-check"></i> Document Tracking
+      </a>
+      <a href="{{ url_for('incoming') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'incoming' else '' }}">
+        <i class="bi bi-inbox"></i> Incoming Letters
+      </a>
+      <a href="{{ url_for('council_list') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('council') else '' }}">
+        <i class="bi bi-easel2"></i> Council Meetings
+      </a>
+      <a href="{{ url_for('letter_templates') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'letter_templates' else '' }}">
+        <i class="bi bi-files"></i> Letter Templates
+      </a>
+      <div class="nav-label" style="margin-top:20px;">Records</div>
+      <a href="{{ url_for('history') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'history' else '' }}">
+        <i class="bi bi-clock-history"></i> History
+      </a>
+      <a href="{{ url_for('trash') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'trash' else '' }}">
+        <i class="bi bi-trash3"></i> Recycle Bin
+      </a>
+      <a href="{{ url_for('reminders_page') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'reminders_page' else '' }}">
+        <i class="bi bi-bell"></i> Reply Reminders
       </a>
 
       <div class="nav-label" style="margin-top:20px;">Settings</div>

@@ -95,7 +95,21 @@
     <div style="display:flex; align-items:center; gap: 10px; flex-wrap:wrap;">
       <div class="input-group" style="width: 280px;">
         <span class="input-group-text" style="background:#fff; border-right:none; color:#6b7a8f;"><i class="bi bi-search"></i></span>
-        <input type="text" id="docSearch" class="form-control" placeholder="Search subject, sender, receiver..." style="border-left:none; box-shadow:none; font-size:13px;">
+        <input type="text" id="docSearch" class="form-control" placeholder="ابحث في الموضوع والجهة ونص الخطاب…" dir="rtl" style="border-left:none; box-shadow:none; font-size:13px;">
+      </div>
+      <div class="dropdown">
+        <button class="btn btn-sm btn-outline-success" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" style="padding:7px 12px; font-weight:600;">
+          <i class="bi bi-file-earmark-excel"></i> Excel
+        </button>
+        <form class="dropdown-menu dropdown-menu-end p-3" action="{{ url_for('export_documents') }}" dir="rtl" style="min-width:250px; text-align:right;">
+          <input type="hidden" name="office" value="{{ selected_office }}">
+          <label class="form-label small fw-bold" for="xlFrom">من تاريخ</label>
+          <input type="date" class="form-control form-control-sm mb-2" name="from" id="xlFrom">
+          <label class="form-label small fw-bold" for="xlTo">إلى تاريخ</label>
+          <input type="date" class="form-control form-control-sm mb-2" name="to" id="xlTo">
+          <div class="form-text small mb-2">اتركهما فارغين لتحميل السجل كله. يشمل الملف الصادر والوارد.</div>
+          <button class="btn btn-sm btn-success w-100">تحميل السجل</button>
+        </form>
       </div>
       <a href="{{ url_for('index') }}" class="btn-primary-custom" style="font-size:13px;padding:8px 16px; white-space:nowrap;">
         <i class="bi bi-plus-lg"></i> New Document
@@ -104,8 +118,14 @@
   </div>
 
   {% if documents %}
+  <style>
+    /* the buttons stay in view when the table is wider than the screen */
+    .docs-table th:last-child, .docs-table td:last-child { position:sticky; right:0; z-index:1; background:#fff; box-shadow:-6px 0 8px -8px rgba(15,39,68,.35); }
+    .docs-table th:last-child { background:#f8fafc; }
+    .docs-table td:last-child:has(.dropdown-menu.show) { z-index:5; }
+  </style>
   <div style="overflow-x:auto;">
-    <table class="table-custom">
+    <table class="table-custom docs-table">
       <thead>
         <tr>
           <th>#</th>
@@ -124,7 +144,7 @@
       </thead>
       <tbody>
         {% for doc in documents %}
-        <tr class="document-row" 
+        <tr class="document-row" data-id="{{ doc.id }}"
             data-subject="{{ (doc.subject or '') | lower | e }}" 
             data-sender="{{ (doc.sender or '') | lower | e }}" 
             data-recipient="{{ (doc.recipient or '') | lower | e }}"
@@ -137,6 +157,9 @@
             </span>
             {% if doc.doc_type == 'scanned' %}
             <div style="font-size:11px;color:#475569;margin-top:3px;"><i class="bi bi-upc-scan"></i> مستند ممسوح ضوئياً</div>
+            {% endif %}
+            {% if doc.doc_type == 'council' %}
+            <div style="font-size:11px;color:#8a6a12;margin-top:3px;"><i class="bi bi-easel2"></i> محضر مجلس</div>
             {% endif %}
             {% if cover_for.get(doc.id) %}
             <div style="font-size:11px;color:#8a6a12;margin-top:3px;" title="Cover letter"><i class="bi bi-envelope-paper"></i> خطاب تغطية لـ {{ cover_for[doc.id].code }}</div>
@@ -151,6 +174,7 @@
           <td style="font-size:13px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
             title="{{ doc.filename }}">
             <div style="font-weight:600;color:#0f2744;">{{ doc.file_title or doc.filename }}</div>
+            <div class="found-text" dir="rtl" style="font-size:12px;color:#8a6a12;white-space:normal;text-align:right;" hidden></div>
             {% if doc.file_title %}
             <div style="color:#6b7a8f;font-size:11px;"><i class="bi bi-file-earmark-{{ 'pdf' if doc.doc_type == 'scanned' else 'word' }}"
                 style="color:#1a5fa8;margin-right:2px;"></i>{{ doc.filename }}</div>
@@ -292,6 +316,20 @@
               <a href="{{ url_for('edit', doc_id=doc.id) }}" class="action-btn" title="{{ 'تعديل الرقم أو مكانه (Edit number or position)' if doc.doc_type == 'scanned' else 'Edit serial number' }}">
                 <i class="bi bi-pencil"></i>
               </a>
+              <!-- More -->
+              <div class="dropdown">
+                <button type="button" class="action-btn" title="المزيد (More)" aria-label="More" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">
+                  <i class="bi bi-three-dots"></i>
+                </button>
+                <ul class="dropdown-menu shadow" dir="rtl" style="text-align:right; font-size:13.5px;">
+                  {% if doc.generated_body and doc.doc_type in ('direct', 'letter', 'request') %}
+                  <li><a class="dropdown-item" href="{{ url_for('copy_document', doc_id=doc.id) }}"><i class="bi bi-copy"></i> نسخ إلى خطاب جديد</a></li>
+                  <li><form method="POST" action="{{ url_for('save_template', doc_id=doc.id) }}" onsubmit="const n = prompt('اسم النموذج:', this.dataset.title); if (!n) return false; this.elements.name.value = n;" data-title="{{ doc.subject or doc.file_title or '' }}">
+                    <input type="hidden" name="name"><button class="dropdown-item"><i class="bi bi-files"></i> حفظ كنموذج</button></form></li>
+                  {% endif %}
+                  <li><a class="dropdown-item" href="{{ url_for('history', kind='document', id=doc.id) }}"><i class="bi bi-clock-history"></i> سجل التعديلات</a></li>
+                </ul>
+              </div>
               <!-- Delete -->
               <form method="POST" action="{{ url_for('delete', doc_id=doc.id) }}" style="display:inline;"
                 onsubmit="return handleDocDelete(this, '{{ doc.full_code }}');">
@@ -896,7 +934,7 @@ function selectTrackStatus(docId, status) {
 }
 
 function handleDocDelete(form, code) {
-  if (!confirm(`Delete Code No ${code}?\n\nThis will remove the record and its generated file.`)) {
+  if (!confirm(`Delete Code No ${code}?\n\nIt moves to the Recycle Bin and can be restored from there.`)) {
     return false;
   }
   const btn = form.querySelector('button');
@@ -955,21 +993,33 @@ document.addEventListener("DOMContentLoaded", function() {
 
   const searchInput = document.getElementById("docSearch");
   if(searchInput) {
-      searchInput.addEventListener("keyup", function() {
-          const filter = this.value.toLowerCase();
-          const rows = document.querySelectorAll("tr.document-row");
+      const rows = [...document.querySelectorAll("tr.document-row")];
+      const same = t => t.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+      let timer, turn = 0, inside = {};
+      function show() {
+          const filter = same(searchInput.value.trim());
           rows.forEach(row => {
-              const subject = row.getAttribute("data-subject") || "";
-              const sender = row.getAttribute("data-sender") || "";
-              const recipient = row.getAttribute("data-recipient") || "";
-              const code = row.getAttribute("data-code") || "";
-              
-              if (subject.includes(filter) || sender.includes(filter) || recipient.includes(filter) || code.includes(filter)) {
-                  row.style.display = "";
-              } else {
-                  row.style.display = "none";
-              }
+              const own = ['subject', 'sender', 'recipient', 'code'].some(k => same(row.dataset[k] || '').includes(filter));
+              const words = filter && inside[row.dataset.id];
+              row.style.display = own || words ? "" : "none";
+              const note = row.querySelector('.found-text');
+              note.hidden = own || !words;
+              note.textContent = words || '';
           });
+      }
+      searchInput.addEventListener("input", () => {
+          clearTimeout(timer);
+          inside = {};
+          show();
+          const q = searchInput.value.trim(), mine = ++turn;
+          if (q.length < 2) return;
+          timer = setTimeout(async () => {          // the text of the letters is searched on the server
+              try {
+                  const r = await fetch({{ url_for('search_documents')|tojson }} + '?' + new URLSearchParams({ q, office: {{ (selected_office or 'ALL')|tojson }} }));
+                  const data = await r.json();
+                  if (mine === turn) { inside = data.results; show(); }
+              } catch (e) { /* the list stays filtered by its own columns */ }
+          }, 350);
       });
   }
 });

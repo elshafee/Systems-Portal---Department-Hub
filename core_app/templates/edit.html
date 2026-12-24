@@ -114,7 +114,7 @@
           <div class="code-preview-box" style="margin-bottom:24px;">
             <div>
               <div class="label">الكود الجديد بعد التعديل</div>
-              <div class="code">Code No <span id="preview-code">{{ "%04d" | format(doc.serial_number) }} {{ doc.office_code or SYSTEM_OFFICE_CODE }} {{ "%02d" | format(doc.month) }}-{{ doc.year }}</span></div>
+              <div class="code">Code No <span id="preview-code">{{ doc.full_code }}</span></div>
             </div>
           </div>
 
@@ -214,6 +214,9 @@
                 <input type="text" class="form-control" name="signer_name" id="signer_name" value="{{ options.signer_name or '' }}" placeholder="مثال: المهندس/ أحمد محمد">
               </div>
 
+              {% set signers = options.signers or [] %}{% set qr_on = options.qr_token %}
+              {% if is_letter %}{% include "_signers.html" %}{% endif %}
+
               <div class="mb-3 p-2 bg-light rounded border" id="edit-table-align-group" style="text-align: right; border-color:#e2e8f0 !important;">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
                   <label class="form-label mb-0" style="font-weight:600;color:#0f2744;font-size:12px;">
@@ -294,7 +297,10 @@
     const office = '{{ doc.office_code or SYSTEM_OFFICE_CODE }}';
     const month  = '{{ "%02d" | format(doc.month) }}';
     const year   = '{{ doc.year }}';
-    document.getElementById('preview-code').textContent = `${padded} ${office} ${month}-${year}`;
+    const old = {{ (doc.full_code or '') | tojson }};
+    // "No. 8 ENG.CSED 31-10-2026" keeps its own form: only the number changes
+    document.getElementById('preview-code').textContent = /^No\. \d+ /.test(old)
+      ? old.replace(/^No\. \d+/, `No. ${n}`) : `${padded} ${office} ${month}-${year}`;
   }
 
   // Initialize editor content from database

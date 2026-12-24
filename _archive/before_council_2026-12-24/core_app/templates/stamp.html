@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Number Scanned PDF — {{ office_code }}{% endblock %}
+{% block page_title %}Number Scanned PDF{% endblock %}
+{% block page_subtitle %}ترقيم المستندات الورقية الممسوحة ضوئياً{% endblock %}
+
+{% block content %}
+<style>
+  .stp { direction:rtl; text-align:right; }
+  .stp [hidden] { display:none !important; }
+  .stp h2 { font-size:22px; font-weight:800; color:#0f2744; margin:0 0 6px; }
+  .stp .lead-text { color:#64748b; font-size:14.5px; margin-bottom:18px; }
+  .stp-drop { display:block; width:100%; background:#fff; border:2px dashed #94a3b8; border-radius:14px; padding:56px 20px; text-align:center; cursor:pointer; color:#334155; }
+  .stp-drop:hover, .stp-drop.over, .stp-drop:focus-within { border-color:#C29532; background:#fffdf7; }
+  .stp-drop i { font-size:38px; color:#C29532; }
+  .stp-drop strong { display:block; font-size:17px; color:#0f2744; margin:8px 0 4px; }
+  .stp-drop input { position:absolute; opacity:0; width:1px; height:1px; }
+  .stp-queue { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; align-items:center; }
+  .stp-queue button, .stp-queue label { border:1px solid #cbd5e1; background:#fff; border-radius:8px; padding:6px 12px; font-size:13px; margin:0; cursor:pointer; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .stp-queue button.on { border-color:#0f2744; background:#0f2744; color:#fff; }
+  .stp-queue button.done { border-color:#a8dfc0; background:#e8f8f1; color:#1a7a4a; }
+  .stp-grid { display:grid; grid-template-columns:340px minmax(0,1fr); gap:18px; align-items:start; }
+  .stp-panel { background:#fff; border:1px solid #cbd5e1; border-radius:14px; padding:16px; }
+  .stp-panel label.f { display:block; font-size:13px; font-weight:700; color:#0f2744; margin:12px 0 4px; }
+  .stp-panel .hint { font-size:12px; color:#64748b; margin-top:4px; }
+  .stp-code { background:#f1f5f9; border-radius:10px; padding:10px 12px; text-align:center; }
+  .stp-code b { display:block; direction:ltr; font:700 19px 'Times New Roman',serif; color:#0f2744; }
+  .stp-code.bad { background:#fff0f0; } .stp-code.bad b, .stp-code.bad span { color:#c0392b; }
+  .stp-code span { font-size:12px; color:#64748b; }
+  .stp-pos { display:grid; grid-template-columns:repeat(3,1fr); gap:5px; direction:ltr; max-width:150px; }
+  .stp-pos button { height:28px; border:1px solid #cbd5e1; border-radius:5px; background:#fff; color:#475569; }
+  .stp-pos button:hover { background:#eef4fb; border-color:#2563eb; }
+  .stp-row { display:flex; gap:10px; align-items:end; } .stp-row > div { flex:1; }
+  .stp-checks label { display:flex; gap:7px; align-items:center; font-size:13px; margin:8px 0 0; }
+  .stp details { margin-top:14px; border-top:1px solid #e2e8f0; padding-top:10px; }
+  .stp summary { font-weight:700; font-size:13px; color:#0f2744; cursor:pointer; }
+  .stp-bar { display:flex; gap:6px; justify-content:center; align-items:center; margin-bottom:8px; flex-wrap:wrap; font-size:13px; }
+  .stp-bar button { border:1px solid #cbd5e1; background:#fff; border-radius:6px; min-width:32px; height:30px; padding:0 9px; }
+  .stp-bar button:disabled { opacity:.4; }
+  .stp-view { overflow:auto; max-height:calc(100vh - 170px); min-height:420px; background:#64748b22; border:1px solid #cbd5e1; border-radius:12px; padding:14px; direction:ltr; }
+  .stp-page { position:relative; margin:0 auto; background:#fff; box-shadow:0 3px 14px rgba(15,39,68,.2); cursor:crosshair; }
+  .stp-page canvas { display:block; width:100%; height:100%; }
+  .stp-mark { position:absolute; white-space:nowrap; font-family:'Times New Roman',Times,serif; font-weight:700; line-height:1.2; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; outline:1.5px dashed #2563eb; outline-offset:2px; }
+  .stp-mark:active { cursor:grabbing; } .stp-mark:focus-visible { outline:2.5px solid #2563eb; }
+  @media (max-width:1100px) { .stp-grid { grid-template-columns:1fr; } .stp-view-wrap { order:-1; } .stp-view { max-height:70vh; } }
+</style>
+
+<div class="stp" id="stp">
+  <div id="stpStart" {% if saved %}hidden{% endif %}>
+    <h2>ترقيم مستند ورقي قديم</h2>
+    <p class="lead-text">ارفع المستند بعد مسحه ضوئياً، ثم اختر مكان الرقم على الصفحة. يمكنك رفع عدة ملفات، ويأخذ كل ملف رقماً مستقلاً.</p>
+    <label class="stp-drop" id="stpDrop">
+      <i class="bi bi-upc-scan"></i>
+      <strong>اختر الملفات أو اسحبها إلى هنا</strong>
+      PDF أو JPG أو PNG
+      <input type="file" id="stpFiles" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple>
+    </label>
+  </div>
+
+  <div id="stpMsg" class="alert" role="alert" hidden></div>
+
+  <div id="stpWork" hidden>
+    <div class="stp-queue" id="stpQueue"></div>
+    <div class="stp-grid">
+      <form class="stp-panel" id="stpForm">
+        <div class="stp-code" id="stpCode" aria-live="polite"><b>…</b><span></span></div>
+
+        <label class="f" for="stpDate">تاريخ المستند</label>
+        <input type="date" class="form-control" id="stpDate" value="{{ today }}" required>
+        <div class="hint">يتبع الرقم تسلسل شهر هذا التاريخ. اختر التاريخ القديم إن أردت رقماً ضمن شهره.</div>
+
+        <label class="f" for="stpSerial">الرقم المسلسل</label>
+        <input type="text" inputmode="numeric" class="form-control" id="stpSerial" autocomplete="off" placeholder="تلقائي">
+        <div class="hint">اتركه فارغاً ليأخذ الرقم التالي.</div>
+
+        <label class="f" for="stpTitle">عنوان المستند</label>
+        <input type="text" class="form-control" id="stpTitle" maxlength="255" required>
+
+        <label class="f">مكان الرقم</label>
+        <div class="stp-row">
+          <div class="stp-pos" id="stpPos">
+            {% for y, yn in [(0.03, 'أعلى'), (0.5, 'وسط'), (0.97, 'أسفل')] %}{% for x, xn, ic in [(0.05, 'يسار', 'left'), (0.5, 'وسط', 'center'), (0.95, 'يمين', 'right')] %}
+            <button type="button" data-x="{{ x }}" data-y="{{ y }}" title="{{ yn }} {{ xn }}" aria-label="{{ yn }} {{ xn }}"><i class="bi bi-text-{{ ic }}"></i></button>
+            {% endfor %}{% endfor %}
+          </div>
+          <div class="hint">أو اسحب الرقم على الصفحة، أو اضغط على المكان المطلوب. الأسهم تحركه بدقة.</div>
+        </div>
+
+        <label class="f" for="stpLabel">شكل الرقم</label>
+        <select class="form-select" id="stpLabel" dir="ltr"><option value="full"></option><option value="code"></option></select>
+        <div class="stp-row">
+          <div><label class="f" for="stpSize">حجم الخط</label><input type="number" class="form-control" id="stpSize" min="8" max="36" step="1" value="14"></div>
+          <div><label class="f" for="stpColor">اللون</label><input type="color" class="form-control form-control-color w-100" id="stpColor" value="#000000"></div>
+        </div>
+        <div class="stp-checks">
+          <label><input type="checkbox" id="stpBg"> خلفية بيضاء (لتغطية رقم أو خط قديم)</label>
+          <label><input type="checkbox" id="stpFrame"> إطار حول الرقم</label>
+          <label id="stpAllRow"><input type="checkbox" id="stpAll"> كرر الرقم على كل الصفحات</label>
+        </div>
+
+        <details>
+          <summary>بيانات إضافية للبحث (اختياري)</summary>
+          <label class="f" for="stpSubject">الموضوع</label><input type="text" class="form-control" id="stpSubject">
+          <label class="f" for="stpSender">المرسل</label><input type="text" class="form-control" id="stpSender">
+          <label class="f" for="stpRecipient">المرسل إليه</label><input type="text" class="form-control" id="stpRecipient">
+        </details>
+
+        <button type="submit" class="btn-primary-custom w-100 mt-3" id="stpSave" style="justify-content:center;">حفظ</button>
+      </form>
+
+      <div class="stp-view-wrap">
+        <div class="stp-bar">
+          <span id="stpPager"><button type="button" id="stpPrev" aria-label="الصفحة السابقة"><i class="bi bi-chevron-right"></i></button>
+          <span id="stpPageNo"></span>
+          <button type="button" id="stpNext" aria-label="الصفحة التالية"><i class="bi bi-chevron-left"></i></button></span>
+          <button type="button" id="stpOut" aria-label="تصغير"><i class="bi bi-zoom-out"></i></button>
+          <button type="button" id="stpIn" aria-label="تكبير"><i class="bi bi-zoom-in"></i></button>
+          <span id="stpWhere" class="text-secondary"></span>
+        </div>
+        <div class="stp-view" id="stpView">
+          <div class="stp-page" id="stpPage"><canvas id="stpCanvas"></canvas><div class="stp-mark" id="stpMark" tabindex="0" role="button" aria-label="الرقم: اسحبه أو حركه بالأسهم"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='vendor/pdf-3.11.174.min.js') }}"></script>
+<script>
+  window.STAMP = {{ {'saved': saved, 'office': office_code, 'maxBytes': max_bytes,
+    'worker': url_for('static', filename='vendor/pdf.worker-3.11.174.min.js'),
+    'numberUrl': url_for('stamp_number'), 'saveUrl': url_for('stamp_save'), 'documentsUrl': url_for('documents')} | tojson }};
+</script>
+<script src="{{ url_for('static', filename='js/stamp.js') }}?v=1"></script>
+{% endblock %}

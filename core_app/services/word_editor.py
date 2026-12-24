@@ -109,6 +109,51 @@ def apply_run_rtl_and_lang(run, is_rtl=True):
         rPr.append(lang)
 
 
+# An English phrase, or a letter number, inside Arabic text
+_LATIN_PHRASE = re.compile(
+    r"\d+ (?:ENG\.CSED|ESSIC|HUEED|CSED|AIE) \d{1,2}-(?:\d{1,2}-)?\d{4}"
+    r"|(?<![A-Za-z0-9])\d*[A-Za-z](?:[A-Za-z0-9 .,&/'’+_:@#%-]*[A-Za-z0-9+#%])?"
+    r"(?:(?<=Dr)\.|(?<=Eng)\.|(?<=Prof)\.|(?<=Mr)\.|(?<=Mrs)\.|(?<=No)\.)?")
+
+
+def isolate_latin_phrases(doc):
+    """Give English phrases in Arabic paragraphs their own left-to-right runs.
+    Word and Pages lay out the spaces and dots of a right-to-left run from the right, so
+    "Dr. HORRIA" was printed as "HORRIA .Dr" although the browser preview looked correct."""
+    for r in list(doc.element.body.iter(qn('w:r'))):
+        rPr, texts = r.find(qn('w:rPr')), r.findall(qn('w:t'))
+        rtl = rPr.find(qn('w:rtl')) if rPr is not None else None
+        if rtl is None or rtl.get(qn('w:val')) in ('0', 'false', 'off') or len(texts) != 1:
+            continue
+        if any(child.tag not in (qn('w:rPr'), qn('w:t')) for child in r):
+            continue
+        text, pieces, at = texts[0].text or '', [], 0
+        for m in _LATIN_PHRASE.finditer(text):
+            if not re.search(r'[^A-Za-z0-9]', m.group()):
+                continue                        # one word is never reordered
+            if m.start() > at:
+                pieces.append((text[at:m.start()], False))
+            pieces.append((m.group(), True))
+            at = m.end()
+        if not any(latin for _, latin in pieces):
+            continue
+        if at < len(text):
+            pieces.append((text[at:], False))
+        for piece, latin in pieces:
+            new = copy.deepcopy(r)
+            t = new.find(qn('w:t'))
+            t.text = piece
+            t.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+            if latin:
+                props = new.find(qn('w:rPr'))
+                props.find(qn('w:rtl')).set(qn('w:val'), '0')
+                lang = props.find(qn('w:lang'))
+                if lang is not None:
+                    lang.set(qn('w:val'), 'en-US')
+            r.addprevious(new)
+        r.getparent().remove(r)
+
+
 def _replace_in_paragraph(paragraph, replacement: str):
     """
     Replace placeholder in a paragraph while preserving run-level formatting.
@@ -664,6 +709,7 @@ def polish_aie_letter(doc):
             break
 
 
+LIST_INDENT_DXA = 425            # 0.75 cm per list level
 SIGNATURE_FONT_PT = 12          # standard size for the signature block of an official letter
 SIGNATURE_COL_DXA = 6500        # ~11.5 cm: room for the title and the name on one line each
 
@@ -1729,11 +1775,12 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
 
                                 if self.list_stack and self.list_stack[-1] == 'ol':
                                     count = self.ol_counter_stack[-1]
-                                    self.pending_li_prefix = f'{count}. '
+                                    self.pending_li_prefix = f'{count}.\t'
                                     self.ol_counter_stack[-1] += 1
                                 else:
-                                    self.pending_li_prefix = '• '
+                                    self.pending_li_prefix = '•\t' if len(self.list_stack) < 2 else '◦\t'
                                 self.pending_li_fmt = self.format_stack[-1].copy()
+                                self.block_styles[-1]['list_level'] = max(1, len(self.list_stack))
 
                             overrides = {}
                             weight = re.search(r'font-weight: (\w+)', style)
@@ -1811,7 +1858,7 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                                     self.block_styles.pop()
                             elif tag == 'li':
                                 self._flush_paragraph()
-                                self.in_li = False
+                                self.in_li = 'li' in self.tag_stack      # still inside the parent item
                                 if len(self.block_styles) > 1:
                                     self.block_styles.pop()
                                 self.pending_li_prefix = None
@@ -1850,7 +1897,7 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                                         'highlight': None,
                                         'size': pfmt.get('size')
                                     })
-                                if text.strip() or len(self.current_runs) > 0:
+                                if text.strip() or '\xa0' in text or len(self.current_runs) > 0:
                                     self.current_runs.append({**fmt, 'text': text})
 
                     clean_full_text = full_text.replace('\u202b', '').replace('\u202a', '').replace('\u202c', '').strip()
@@ -1916,7 +1963,13 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
                         apply_p_dir_and_align(current_p, p_dir, p_align)
                         if p_data.get('line_spacing'):
                             fmt.line_spacing = p_data['line_spacing']
-                        if p_data.get('indent_px'):
+                        if p_data.get('list_level') and not p_data.get('kind'):
+                            # hanging indent: wrapped lines start under the text, sub-items further in
+                            ind = OxmlElement('w:ind')
+                            ind.set(qn('w:left'), str(LIST_INDENT_DXA * p_data['list_level'] + round(p_data.get('indent_px', 0) * 15)))
+                            ind.set(qn('w:hanging'), str(LIST_INDENT_DXA))
+                            current_p._p.get_or_add_pPr().insert_element_before(ind, 'w:jc', 'w:rPr', 'w:sectPr')
+                        elif p_data.get('indent_px'):
                             # w:start is the leading edge: the right side of an Arabic paragraph
                             ind = OxmlElement('w:ind')
                             ind.set(qn('w:left'), str(round(p_data['indent_px'] * 15)))     # px -> twips
@@ -2414,6 +2467,11 @@ def _replace_placeholders_doc(input_path, output_path, replacements, remove_mana
     elif "essic" in (input_path or "").lower():
         fit_essic_sender_table(doc)
     apply_letter_typography(doc, has_fixed_lines=not remove_header_table)
+    from services.signatures import add_qr, add_signers
+    add_signers(doc, kwargs.get('signers'))
+    if kwargs.get('qr_address'):
+        add_qr(doc, kwargs['qr_address'])
+    isolate_latin_phrases(doc)
 
     doc.save(output_path)
 

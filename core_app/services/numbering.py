@@ -11,7 +11,7 @@ Format Vice Dean (CSED): 8 ENG.CSED 31-10-2026
 import re
 import os
 from datetime import datetime
-from models import db, Document
+from models import db, Document, TrashItem
 
 DEFAULT_OFFICE_CODE = os.environ.get("SYSTEM_OFFICE_CODE", "ESSIC")
 
@@ -28,7 +28,10 @@ def get_next_serial(month: int, year: int, office_code: str = None) -> int:
     if hasattr(Document, 'office_code'):
         query = query.filter(Document.office_code.in_(search_codes))
     last = query.order_by(Document.serial_number.desc()).first()
-    return (last.serial_number + 1) if last else 1
+    # A letter in the recycle bin keeps its number, so restoring it can never create a duplicate
+    binned = db.session.query(db.func.max(TrashItem.serial_number)).filter(
+        TrashItem.office_code.in_(search_codes), TrashItem.month == month, TrashItem.year == year).scalar() or 0
+    return max(last.serial_number if last else 0, binned) + 1
 
 
 def serial_taken(serial: int, month: int, year: int, office_code: str, exclude_id: int = None) -> bool:
@@ -38,7 +41,9 @@ def serial_taken(serial: int, month: int, year: int, office_code: str, exclude_i
                                   Document.year == year, Document.serial_number == serial)
     if exclude_id:
         query = query.filter(Document.id != exclude_id)
-    return query.first() is not None
+    return query.first() is not None or TrashItem.query.filter(
+        TrashItem.office_code.in_(codes), TrashItem.month == month, TrashItem.year == year,
+        TrashItem.serial_number == serial).first() is not None
 
 
 def build_full_code(serial: int, month: int, year: int, office_code: str = None, day: int = None) -> str:

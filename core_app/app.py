@@ -4,6 +4,7 @@ import json
 import os
 import re
 import jwt
+import logging
 import sys
 from datetime import datetime
 from functools import wraps
@@ -24,6 +25,8 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from models import db, Document, User, Contact, KeepAlive
 from services.numbering import get_next_serial, build_full_code
 from services.word_editor import replace_placeholder
+import activity  # noqa: F401  (records the history of every document)
+import registers
 from security import require_secret, is_safe_redirect, LoginThrottle, init_csrf
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -71,6 +74,7 @@ def cleanup_old_previews():
                     print(f"[Cleanup Previews Error] {e}")
 
 app = Flask(__name__)
+logger = logging.getLogger(__name__)
 app.config['SESSION_COOKIE_NAME'] = 'essic_session'
 app.secret_key = require_secret("SECRET_KEY")
 app.config['SESSION_COOKIE_HTTPONLY'] = True
@@ -577,7 +581,8 @@ def compute_dashboard_form_hash(form_data):
 
     file_title = form_data.get("file_title", "").strip()
     layout = "|".join(form_data.get(k, "") for k in (
-        "remove_header_table", "remove_signature", "table_values_align", "signer_name", "table_styles"))
+        "remove_header_table", "remove_signature", "table_values_align", "signer_name", "table_styles", "keep_office_codes",
+        "signers", "add_qr", "qr_token"))
     payload = f"{layout}|{action_type}|{file_title}|{recipient}|{subject}|{holder_name}|{position}|{full_body_clean}|{sender}|{is_internal}|{manager_is_sender}|{tables_clean}"
     return hashlib.md5(payload.encode("utf-8")).hexdigest()
 
@@ -657,7 +662,8 @@ def render_new_letter(office_code, prefill=None):
     ]
     
     from services.letter_builder import OPENING_SENTENCE
-    return render_template("index.html", preview_code=preview_code, contacts=contacts_data,
+    import secrets
+    return render_template("index.html", qr_token=secrets.token_urlsafe(12), preview_code=preview_code, contacts=contacts_data,
                            opening_sentence=OPENING_SENTENCE, prefill=prefill)
 
 
@@ -975,6 +981,9 @@ def index():
                 pass
 
         db.session.add(doc)
+        db.session.flush()
+        registers.remember_qr(doc)
+        registers.link_reply(request.form, doc)
         db.session.commit()
 
         if status == 'approved':
@@ -1613,6 +1622,8 @@ def edit(doc_id):
 
     if doc.doc_type == "scanned":   # a scan has no Word file to rebuild: it has its own page
         return redirect(url_for("stamp", doc_id=doc.id))
+    if doc.doc_type == "council":   # minutes are rebuilt from their meeting
+        return redirect(url_for("council_of_document", doc_id=doc.id))
 
     doc_office = getattr(doc, 'office_code', None) or 'ESSIC'
     from offices import get_office_by_code
@@ -1637,13 +1648,16 @@ def edit(doc_id):
 
         # Check serial uniqueness if changed
         if new_serial != doc.serial_number:
-            existing = Document.query.filter_by(month=doc.month, year=doc.year, serial_number=new_serial, office_code=doc_office).first()
-            if existing:
-                flash(f"Serial number {new_serial} is already used for this month in {doc_office}. Please choose another.", "danger")
+            from services.numbering import serial_taken
+            if serial_taken(new_serial, doc.month, doc.year, doc_office, exclude_id=doc.id):
+                flash(f"Serial number {new_serial} is already used for this month in {doc_office} (or belongs to a letter in the recycle bin). Please choose another.", "danger")
                 return redirect(url_for("edit", doc_id=doc_id))
 
         # Regenerate full code with new serial
-        new_full_code = build_full_code(new_serial, doc.month, doc.year, office_code=doc_office)
+        # A dated number ("No. 8 ENG.CSED 31-10-2026") keeps its own day, whatever day it is edited on
+        dated = re.search(r"\b(\d{2})-\d{2}-\d{4}$", doc.full_code or "")
+        new_full_code = build_full_code(new_serial, doc.month, doc.year, office_code=doc_office,
+                                        day=int(dated.group(1)) if dated else None)
 
         # Update metadata fields
         if "file_title" in request.form:
@@ -1749,6 +1763,7 @@ def edit(doc_id):
                 try: os.remove(old_pdf_path)
                 except OSError: pass
 
+        registers.remember_qr(doc)
         doc.serial_number = new_serial
         doc.full_code = new_full_code
         doc.generated_filename = new_generated_name
@@ -1810,13 +1825,15 @@ def edit(doc_id):
     if is_letter and saved_options is None and doc_office == "CSED":
         # Older Vice Dean letters took the opening sentence from the template; it now lives in the text
         body = with_opening(body)
-    return render_template("edit.html", doc=doc, is_letter=is_letter, letter_body=body, options=saved_options or {})
+    import secrets
+    return render_template("edit.html", doc=doc, is_letter=is_letter, letter_body=body, options=saved_options or {},
+                           qr_token=(saved_options or {}).get("qr_token") or secrets.token_urlsafe(12))
 
 
 @app.route("/delete/<int:doc_id>", methods=["POST"])
 @login_required
 def delete(doc_id):
-    """Delete a document record and its generated file."""
+    """Move a document to the recycle bin; its files and its number are kept."""
     doc = Document.query.get(doc_id)
     if not doc:
         flash("المستند تم حذفه بالفعل أو غير موجود.", "info")
@@ -1826,60 +1843,11 @@ def delete(doc_id):
         flash("You do not have permission to delete this document.", "danger")
         return redirect(url_for("documents"))
 
-    # Capture details before DB removal
-    gen_filename = doc.generated_filename
-    gen_pdf_filename = doc.generated_pdf_filename
-    office_code = doc.office_code
     full_code = doc.full_code
-    scan_source = scan_options(doc).get("source")
-    if scan_source:
-        try:
-            os.remove(os.path.join(UPLOAD_FOLDER, scan_source))
-        except OSError:
-            pass
-
-    # Remove generated files from disk immediately
-    if gen_filename:
-        gen_path = os.path.join(GENERATED_FOLDER, gen_filename)
-        if os.path.exists(gen_path):
-            try:
-                os.remove(gen_path)
-            except OSError:
-                pass
-            
-    if gen_pdf_filename:
-        gen_pdf_path = os.path.join(GENERATED_FOLDER, gen_pdf_filename)
-        if os.path.exists(gen_pdf_path):
-            try:
-                os.remove(gen_pdf_path)
-            except OSError:
-                pass
-
-    db.session.delete(doc)
+    registers.move_to_trash(doc)
     db.session.commit()
 
-    # Background async deletion on OneDrive to ensure instant response (<50ms)
-    def _async_onedrive_delete(f_docx, f_pdf, f_scan, off_code):
-        try:
-            from services.onedrive import delete_file_from_share
-            if f_docx:
-                delete_file_from_share(f_docx, is_preview=False, office_code=off_code)
-            if f_pdf:
-                delete_file_from_share(f_pdf, is_preview=False, office_code=off_code)
-            if f_scan:
-                delete_file_from_share(f_scan, is_preview=False, office_code=off_code)
-        except Exception as e:
-            print(f"[Async OneDrive Delete Error] {e}")
-
-    if gen_filename or gen_pdf_filename:
-        import threading
-        threading.Thread(
-            target=_async_onedrive_delete,
-            args=(gen_filename, gen_pdf_filename, scan_source, office_code),
-            daemon=True
-        ).start()
-
-    flash(f"تم حذف المستند {full_code} بنجاح.", "info")
+    flash(f"نُقل المستند {full_code} إلى سلة المحذوفات، ويمكن استعادته منها.", "info")
     return redirect(url_for("documents"))
 
 
@@ -2605,6 +2573,38 @@ def delete_contact(contact_id):
 @login_required
 def serve_upload(filename):
     return send_from_directory(UPLOAD_FOLDER, filename)
+
+
+def delete_file(name, folder, office_code):
+    """Remove one stored file from this machine and from OneDrive."""
+    if not name:
+        return
+    try:
+        os.remove(os.path.join(folder, os.path.basename(name)))
+    except OSError:
+        pass
+    if os.environ.get("ONEDRIVE_SHARE_URL"):
+        from services.onedrive import delete_file_from_share
+        delete_file_from_share(name, office_code=office_code)
+
+
+def delete_document_files(doc):
+    """Files of a document that is being deleted for good."""
+    delete_file(doc.generated_filename, GENERATED_FOLDER, doc.office_code)
+    delete_file(doc.generated_pdf_filename, GENERATED_FOLDER, doc.office_code)
+    delete_file(scan_options(doc).get("source"), UPLOAD_FOLDER, doc.office_code)
+
+
+from types import SimpleNamespace
+import council
+
+_helpers = SimpleNamespace(
+    login_required=login_required, admin_required=admin_required, is_admin=is_current_user_admin,
+    can_access=user_can_access_office, allowed_offices=get_user_allowed_offices, render_new_letter=render_new_letter,
+    delete_file=delete_file, delete_document_files=delete_document_files, scan_options=scan_options,
+    upload_folder=UPLOAD_FOLDER, generated_folder=GENERATED_FOLDER, base_dir=BASE_DIR)
+registers.register(app, _helpers)
+council.register(app, _helpers)
 
 
 if __name__ == "__main__":

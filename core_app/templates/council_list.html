@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Council Meetings{% endblock %}
+{% block page_title %}Council Meetings{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
+<div class="rg">
+  <div class="rg-head"><div><h2>اجتماعات المجلس</h2><p class="lead-text">جهّز الموضوعات، واعرضها على الحاضرين، ثم أصدر المحضر.</p></div>
+    <button type="button" class="btn btn-navy" onclick="document.getElementById('newMeeting').showModal()"><i class="bi bi-plus-lg"></i> اجتماع جديد</button></div>
+  <div class="rg-card">
+  {% if meetings %}<div class="rg-scroll"><table class="rg-table"><thead><tr><th>المجلس</th><th>التاريخ</th><th>الموضوعات</th><th>الحالة</th><th>المحضر</th><th></th></tr></thead><tbody>
+    {% for x in meetings %}<tr>
+      <td><a href="{{ url_for('council_edit', meeting_id=x.id) }}"><strong>المجلس رقم {{ x.number }}</strong></a><div class="hint">{{ x.council_name }}{% if x.academic_year %} · {{ x.academic_year }}{% endif %}</div></td>
+      <td style="white-space:nowrap">{{ days[x.meeting_date.weekday()] }} {{ x.meeting_date.strftime('%d/%m/%Y') }}</td><td>{{ x.topics|length }}</td>
+      <td><span class="rg-tag {{ {'live': 'live', 'closed': 'ok'}.get(x.status, '') }}">{{ {'draft': 'تحضير', 'live': 'الجلسة جارية', 'closed': 'انتهت'}[x.status] }}</span></td>
+      <td>{% if docs.get(x.document_id) %}<a class="rg-code" href="{{ url_for('download', doc_id=x.document_id) }}">{{ docs[x.document_id].full_code }}</a>{% else %}—{% endif %}</td>
+      <td><div class="rg-actions"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('council_edit', meeting_id=x.id) }}">فتح</a>
+        <a class="btn btn-sm btn-navy" href="{{ url_for('council_present', meeting_id=x.id) }}"><i class="bi bi-easel2"></i> العرض</a>
+        <form method="post" action="{{ url_for('council_delete', meeting_id=x.id) }}" onsubmit="return confirm('نقل الاجتماع إلى سلة المحذوفات؟')"><button class="btn btn-sm btn-outline-danger" aria-label="حذف"><i class="bi bi-trash"></i></button></form></div></td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="rg-empty"><i class="bi bi-easel2"></i>لا توجد اجتماعات بعد. أنشئ الأول، ثم أضف موضوعاته أو استوردها من ملف Word.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block modals %}
+<dialog class="rg" id="newMeeting" aria-labelledby="nmT"><form method="post" action="{{ url_for('council_new') }}"><h2 id="nmT" style="margin-bottom:14px">اجتماع جديد</h2>
+  <div class="rg-grid">
+    <div style="grid-column:1/-1"><label class="f" for="nName">اسم المجلس</label><input class="form-control" id="nName" name="name" value="{{ name }}" required></div>
+    <div><label class="f" for="nNo">رقم المجلس</label><input type="number" min="1" max="9999" class="form-control" id="nNo" name="number" value="{{ number }}" required></div>
+    <div><label class="f" for="nYear">العام الأكاديمي</label><input class="form-control" id="nYear" name="year" value="{{ year }}"></div>
+    <div><label class="f" for="nDate">التاريخ</label><input type="date" class="form-control" id="nDate" name="date" value="{{ today }}" required></div>
+    <div><label class="f" for="nTime">الساعة</label><input class="form-control" id="nTime" name="time" placeholder="العاشرة والنصف صباحاً"></div>
+    {% if meetings %}<div style="grid-column:1/-1"><label class="f" for="nCopy">نسخ الأعضاء والتوقيعات من</label><select class="form-select" id="nCopy" name="copy_from">{% for x in meetings %}<option value="{{ x.id }}">المجلس رقم {{ x.number }}، {{ x.meeting_date.strftime('%d/%m/%Y') }}</option>{% endfor %}<option value="">بدون نسخ</option></select></div>{% endif %}
+  </div><div class="d-flex gap-2 mt-3"><button class="btn btn-navy">إنشاء</button><button type="button" class="btn btn-light border" onclick="this.closest('dialog').close()">إلغاء</button></div></form></dialog>
+{% endblock %}

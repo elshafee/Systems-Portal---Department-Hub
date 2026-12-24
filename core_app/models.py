@@ -186,3 +186,188 @@ class KeepAlive(db.Model):
 
     def __repr__(self):
         return f"<KeepAlive pinged_at={self.pinged_at}>"
+
+
+class Setting(db.Model):
+    """Small key/value settings, e.g. who receives the late-reply reminder of an office."""
+    __tablename__ = "app_settings"
+
+    key   = db.Column(db.String(100), primary_key=True)
+    value = db.Column(db.Text, nullable=True)
+
+    @staticmethod
+    def read(key, default=""):
+        row = db.session.get(Setting, key)
+        return row.value if row and row.value is not None else default
+
+    @staticmethod
+    def write(key, value):
+        row = db.session.get(Setting, key)
+        if not row:
+            row = Setting(key=key)
+            db.session.add(row)
+        row.value = value
+
+
+class TrashItem(db.Model):
+    """A deleted document, kept with its files (and its number) until it is restored or purged."""
+    __tablename__ = "trash_items"
+
+    id            = db.Column(db.Integer, primary_key=True)
+    doc_id        = db.Column(db.Integer, nullable=False)
+    office_code   = db.Column(db.String(20), nullable=False, index=True)
+    serial_number = db.Column(db.Integer, nullable=False)
+    month         = db.Column(db.Integer, nullable=False)
+    year          = db.Column(db.Integer, nullable=False)
+    full_code     = db.Column(db.String(100), nullable=False)
+    title         = db.Column(db.Text, nullable=True)
+    data          = db.Column(db.Text, nullable=False)       # JSON copy of the documents row
+    deleted_at    = db.Column(db.DateTime, default=datetime.utcnow)
+    deleted_by    = db.Column(db.String(100), nullable=True)
+
+
+class Activity(db.Model):
+    """Who did what, and when."""
+    __tablename__ = "activity_log"
+
+    id          = db.Column(db.Integer, primary_key=True)
+    at          = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    user_name   = db.Column(db.String(100), nullable=True)
+    user_email  = db.Column(db.String(100), nullable=True)
+    office_code = db.Column(db.String(20), nullable=True, index=True)
+    kind        = db.Column(db.String(20), nullable=False, default='document')   # document, incoming, council
+    item_id     = db.Column(db.Integer, nullable=True, index=True)
+    item_code   = db.Column(db.String(100), nullable=True)
+    action      = db.Column(db.String(30), nullable=False)
+    detail      = db.Column(db.Text, nullable=True)
+
+
+class LetterTemplate(db.Model):
+    """Ready text for a letter the office writes often."""
+    __tablename__ = "letter_templates"
+
+    id          = db.Column(db.Integer, primary_key=True)
+    office_code = db.Column(db.String(20), nullable=False, index=True)
+    name        = db.Column(db.String(200), nullable=False)
+    fields      = db.Column(db.Text, nullable=False)         # JSON: recipient, subject, body, ...
+    created_by  = db.Column(db.String(100), nullable=True)
+    created_at  = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class IncomingLetter(db.Model):
+    """A letter the office received (الوارد)."""
+    __tablename__ = "incoming_letters"
+
+    id            = db.Column(db.Integer, primary_key=True)
+    office_code   = db.Column(db.String(20), nullable=False, index=True)
+    serial_number = db.Column(db.Integer, nullable=False)
+    month         = db.Column(db.Integer, nullable=False)
+    year          = db.Column(db.Integer, nullable=False)
+    full_code     = db.Column(db.String(100), nullable=False)
+    received_date = db.Column(db.Date, nullable=False)
+    sender        = db.Column(db.Text, nullable=False)       # who sent it
+    sender_ref    = db.Column(db.String(150), nullable=True) # the number printed on their letter
+    letter_date   = db.Column(db.Date, nullable=True)
+    subject       = db.Column(db.Text, nullable=False)
+    assigned_to   = db.Column(db.String(200), nullable=True)
+    due_date      = db.Column(db.Date, nullable=True)
+    status        = db.Column(db.String(20), nullable=False, default='new')      # new, working, done
+    notes         = db.Column(db.Text, nullable=True)
+    file_name     = db.Column(db.String(255), nullable=True)
+    file_label    = db.Column(db.String(255), nullable=True)
+    reply_doc_id  = db.Column(db.Integer, nullable=True)
+    created_by    = db.Column(db.String(100), nullable=True)
+    created_at    = db.Column(db.DateTime, default=datetime.utcnow)
+    deleted_at    = db.Column(db.DateTime, nullable=True)
+
+    @property
+    def is_overdue(self):
+        from datetime import date
+        return bool(self.due_date and self.status != 'done' and self.due_date < date.today())
+
+
+class VerifyToken(db.Model):
+    """The secret part of the address behind the QR code of a letter."""
+    __tablename__ = "verify_tokens"
+
+    token  = db.Column(db.String(40), primary_key=True)
+    doc_id = db.Column(db.Integer, nullable=False, index=True)
+
+
+# ─── Council meetings ─────────────────────────────────────────────────────────
+
+class CouncilMeeting(db.Model):
+    __tablename__ = "council_meetings"
+
+    id            = db.Column(db.Integer, primary_key=True)
+    office_code   = db.Column(db.String(20), nullable=False, index=True)
+    number        = db.Column(db.Integer, nullable=False, default=1)       # رقم المجلس
+    council_name  = db.Column(db.Text, nullable=False)
+    academic_year = db.Column(db.String(20), nullable=True)
+    meeting_date  = db.Column(db.Date, nullable=False)
+    meeting_time  = db.Column(db.String(100), nullable=True)               # as written in the minutes
+    opening       = db.Column(db.Text, nullable=True)                      # opening paragraph, when edited by hand
+    dean          = db.Column(db.Text, nullable=True)
+    chair         = db.Column(db.Text, nullable=True)
+    options       = db.Column(db.Text, nullable=True)                      # JSON: signers, with_skipped, show_votes
+    status        = db.Column(db.String(20), nullable=False, default='draft')    # draft, live, closed
+    token         = db.Column(db.String(40), nullable=False, unique=True)        # address for the members
+    state         = db.Column(db.Text, nullable=True)                      # JSON: what the room is seeing
+    document_id   = db.Column(db.Integer, nullable=True)                   # the issued minutes
+    created_by    = db.Column(db.String(100), nullable=True)
+    created_at    = db.Column(db.DateTime, default=datetime.utcnow)
+    deleted_at    = db.Column(db.DateTime, nullable=True)
+
+    members = db.relationship("CouncilMember", order_by="CouncilMember.position", cascade="all, delete-orphan")
+    topics  = db.relationship("CouncilTopic", order_by="CouncilTopic.position", cascade="all, delete-orphan")
+
+
+class CouncilMember(db.Model):
+    __tablename__ = "council_members"
+
+    id         = db.Column(db.Integer, primary_key=True)
+    meeting_id = db.Column(db.Integer, db.ForeignKey("council_meetings.id"), nullable=False, index=True)
+    position   = db.Column(db.Integer, nullable=False, default=0)
+    name       = db.Column(db.String(200), nullable=False)
+    role       = db.Column(db.String(100), nullable=True, default='عضواً')
+    can_vote   = db.Column(db.Boolean, nullable=False, default=True)
+    attendance = db.Column(db.String(20), nullable=False, default='')      # '', present, absent, excused
+    device_key = db.Column(db.String(40), nullable=True)                   # the phone or laptop that took this name
+
+
+class CouncilTopic(db.Model):
+    __tablename__ = "council_topics"
+
+    id         = db.Column(db.Integer, primary_key=True)
+    meeting_id = db.Column(db.Integer, db.ForeignKey("council_meetings.id"), nullable=False, index=True)
+    position   = db.Column(db.Integer, nullable=False, default=0)
+    section    = db.Column(db.Text, nullable=False, default='')
+    title      = db.Column(db.Text, nullable=False)
+    decision   = db.Column(db.Text, nullable=False, default='')
+    skipped    = db.Column(db.Boolean, nullable=False, default=False)
+    voting     = db.Column(db.String(10), nullable=False, default='')      # '', open, closed
+    outcome    = db.Column(db.String(20), nullable=False, default='')      # '', accepted, rejected, deferred
+
+    files = db.relationship("CouncilFile", order_by="CouncilFile.id", cascade="all, delete-orphan")
+    votes = db.relationship("CouncilVote", cascade="all, delete-orphan")
+
+
+class CouncilFile(db.Model):
+    """An attachment of a topic: a document of the system, or a file uploaded for it."""
+    __tablename__ = "council_files"
+
+    id        = db.Column(db.Integer, primary_key=True)
+    topic_id  = db.Column(db.Integer, db.ForeignKey("council_topics.id"), nullable=False, index=True)
+    label     = db.Column(db.String(255), nullable=False)
+    doc_id    = db.Column(db.Integer, nullable=True)
+    file_name = db.Column(db.String(255), nullable=True)
+
+
+class CouncilVote(db.Model):
+    __tablename__ = "council_votes"
+    __table_args__ = (db.UniqueConstraint("topic_id", "member_id"),)
+
+    id        = db.Column(db.Integer, primary_key=True)
+    topic_id  = db.Column(db.Integer, db.ForeignKey("council_topics.id"), nullable=False, index=True)
+    member_id = db.Column(db.Integer, db.ForeignKey("council_members.id"), nullable=False)
+    choice    = db.Column(db.String(10), nullable=False)                   # yes, no, abstain

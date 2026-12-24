@@ -1,0 +1,45 @@
+{# Extra signatures and the QR code: used by the new-letter page and the edit page. Needs `signers`, `qr_on`, `qr_token`. #}
+<div class="mb-3 p-2 rounded border" style="background:#f8fafc;border-color:#cbd5e1 !important;text-align:right;" dir="rtl">
+  <div class="d-flex justify-content-between align-items-center gap-2">
+    <strong style="color:#0f2744;font-size:13.5px;"><i class="bi bi-people text-primary"></i> توقيعات إضافية</strong>
+    <button type="button" class="btn btn-sm btn-outline-primary" id="addSigner"><i class="bi bi-plus-lg"></i> إضافة توقيع</button>
+  </div>
+  <div class="form-text small">يظهر التوقيع الأول يسار الصفحة والثاني يمينها، ثم صف جديد لكل توقيعين.</div>
+  <div id="signerRows"></div>
+  <input type="hidden" name="signers" id="signers_hidden" value="[]">
+</div>
+<div class="mb-3 p-2 rounded border" style="background:#f8fafc;border-color:#cbd5e1 !important;text-align:right;" dir="rtl">
+  <label style="font-weight:700;color:#0f2744;cursor:pointer;font-size:13.5px;">
+    <input type="checkbox" name="add_qr" id="add_qr" value="1" {% if qr_on %}checked{% endif %}>
+    <i class="bi bi-qr-code text-primary"></i> رمز QR للتحقق من صحة الخطاب
+  </label>
+  <div class="form-text small">من يمسح الرمز يرى الرقم والتاريخ والجهة وحالة الخطاب فقط، ولا يرى الموضوع.</div>
+  <input type="hidden" name="qr_token" value="{{ qr_token }}">
+</div>
+<script>
+(function () {
+  const rows = document.getElementById('signerRows'), hidden = document.getElementById('signers_hidden');
+  const MAX = 5;
+  function sync() {
+    const list = [...rows.children].map(r => ({ title: r.querySelector('.sg-title').value.trim(), name: r.querySelector('.sg-name').value.trim() }));
+    hidden.value = JSON.stringify(list.filter(s => s.title || s.name));
+    document.getElementById('addSigner').disabled = rows.children.length >= MAX;
+  }
+  function add(s) {
+    if (rows.children.length >= MAX) return;
+    const row = document.createElement('div');
+    row.className = 'd-flex gap-2 mt-2 align-items-center';
+    row.innerHTML = '<input class="form-control form-control-sm sg-title" placeholder="الصفة، مثال: أمين المجلس" aria-label="صفة الموقّع" maxlength="200">' +
+      '<input class="form-control form-control-sm sg-name" placeholder="الاسم" aria-label="اسم الموقّع" maxlength="200">' +
+      '<button type="button" class="btn btn-sm btn-outline-danger" aria-label="حذف التوقيع"><i class="bi bi-x-lg"></i></button>';
+    row.querySelector('.sg-title').value = s.title || '';
+    row.querySelector('.sg-name').value = s.name || '';
+    row.querySelector('button').addEventListener('click', () => { row.remove(); sync(); hidden.dispatchEvent(new Event('change', { bubbles: true })); });
+    rows.append(row); sync();
+  }
+  rows.addEventListener('input', sync);
+  document.getElementById('addSigner').addEventListener('click', () => { add({}); rows.lastElementChild.querySelector('input').focus(); });
+  window.setExtraSigners = list => { rows.replaceChildren(); list.forEach(add); sync(); };
+  window.setExtraSigners({{ (signers or []) | tojson }});
+})();
+</script>
