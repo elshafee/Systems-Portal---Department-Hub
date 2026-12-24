@@ -1,14 +1,15 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>اجتماع المجلس رقم {{ m.number }}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=4">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=5">
+{% include "_council_theme.html" %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/loading.css') }}?v=1"></head>
 <body class="room-page {{ 'is-screen' if screen }}">
 <div class="offline" id="offline" hidden>انقطع الاتصال. جارٍ إعادة المحاولة…</div>
 <div id="room"></div>
 {% if not screen %}<div class="me" id="me" hidden></div>{% endif %}
 <script src="{{ url_for('static', filename='js/loading.js') }}?v=2"></script>
-<script src="{{ url_for('static', filename='js/council_room.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/council_room.js') }}?v=3"></script>
 <script>
 (() => {
   const SCREEN = {{ screen|tojson }}, BASE = {{ ('/c/' ~ m.token)|tojson }};

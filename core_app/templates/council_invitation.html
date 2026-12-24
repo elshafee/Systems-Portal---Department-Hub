@@ -1,18 +1,20 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=4">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=5">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/loading.css') }}?v=1">
+{% include "_council_theme.html" %}
 <style>
   body { margin:0; background:#f5f4f0; font-family:'Times New Roman',Times,serif; color:#0f2744; padding:20px 14px; font-size:18px; line-height:1.6; }
-  main { background:#fff; border-top:5px solid #947D27; max-width:640px; margin:0 auto; padding:24px; box-sizing:border-box; box-shadow:0 10px 40px rgba(15,39,68,.1); }
+  main { background:#fff; border-top:5px solid var(--bar); max-width:640px; margin:0 auto; padding:24px; box-sizing:border-box; box-shadow:0 10px 40px rgba(15,39,68,.1); }
   h1 { font-size:26px; margin:0; } h2 { font-size:20px; margin:26px 0 8px; } .sub { margin:0 0 16px; color:#475569; }
-  table { width:100%; border-collapse:collapse; } td { overflow-wrap:anywhere; border:1px solid #947D27; padding:8px 11px; vertical-align:top; } td:first-child { background:#f4efdc; font-weight:bold; white-space:nowrap; width:1%; }
-  .sec td:first-child { white-space:normal; width:auto; background:#947D27; color:#000; font-weight:bold; text-align:center; }
+  table { width:100%; border-collapse:collapse; } td { overflow-wrap:anywhere; border:1px solid var(--accent); padding:8px 11px; vertical-align:top; } td:first-child { background:var(--soft); font-weight:bold; white-space:nowrap; width:1%; }
+  .sec td:first-child { white-space:normal; width:auto; background:var(--bar); color:var(--bar-text); font-weight:bold; text-align:center; }
   .choice { display:grid; grid-template-columns:1fr 1fr; gap:10px; } button { font:bold 19px 'Times New Roman',serif; min-height:52px; border:2px solid #0f2744; background:#fff; color:#0f2744; cursor:pointer; border-radius:4px; width:100%; }
   button.on, .enter button { background:#0f2744; color:#fff; } button:focus-visible { outline:3px solid #C9A84A; outline-offset:2px; }
   textarea { width:100%; box-sizing:border-box; font:17px 'Times New Roman',serif; padding:8px; margin-top:4px; border:1px solid #94a3b8; } label { display:block; margin-top:12px; }
   .state { padding:10px 14px; border-right:4px solid #1a7a4a; background:#e8f8f1; margin:18px 0; } .state.no { border-color:#c0392b; background:#fff0f0; } a { color:#1a5fa8; }
 </style></head><body><main>
+<div class="dept-logos">{% for l in council_design(m.office_code).logos %}<img src="{{ url_for('static', filename='assets/logos/' ~ l ~ '.png') }}" alt="">{% endfor %}</div>
 <h1>{{ title }}</h1><p class="sub">{{ m.council_name }}</p>
 <p>السيد/ة <strong>{{ p.name }}</strong></p>
 <table><tr><td>التاريخ</td><td>{{ day }}</td></tr>{% if time %}<tr><td>الساعة</td><td>{{ time }}</td></tr>{% endif %}{% if place %}<tr><td>المكان</td><td>{{ place }}</td></tr>{% endif %}</table>

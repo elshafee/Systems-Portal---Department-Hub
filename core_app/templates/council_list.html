@@ -3,7 +3,7 @@
 {% block page_title %}Council Meetings{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=4">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=5">
 <div class="rg">
   <div class="rg-head"><div><h2>اجتماعات المجلس</h2><p class="lead-text">جهّز الموضوعات، واعرضها على الحاضرين، ثم أصدر المحضر.</p></div>
     <button type="button" class="btn btn-navy" onclick="document.getElementById('newMeeting').showModal()"><i class="bi bi-plus-lg"></i> اجتماع جديد</button></div>
@@ -23,7 +23,7 @@
 </div>
 {% endblock %}
 {% block modals %}
-<dialog class="rg" id="newMeeting" aria-labelledby="nmT"><form method="post" action="{{ url_for('council_new') }}"><h2 id="nmT" style="margin-bottom:14px">اجتماع جديد</h2>
+<dialog class="rg" id="newMeeting" aria-labelledby="nmT"><form method="post" action="{{ url_for('council_new') }}"><h2 id="nmT" style="margin-bottom:6px">اجتماع جديد</h2><p class="hint">باسم: <strong>{{ CURRENT_OFFICE.name }}</strong>، وعلى نموذجها. لجهة أخرى، غيّر الجهة من أعلى الصفحة أولاً.</p>
   <div class="rg-grid">
     <div style="grid-column:1/-1"><label class="f" for="nName">اسم المجلس</label><input class="form-control" id="nName" name="name" value="{{ name }}" required></div>
     <div><label class="f" for="nNo">رقم المجلس</label><input type="number" min="1" max="9999" class="form-control" id="nNo" name="number" value="{{ number }}" required></div>

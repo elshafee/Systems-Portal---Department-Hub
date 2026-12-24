@@ -1,7 +1,7 @@
 """
 services/council_minutes.py
 The minutes of a council meeting as a Word file on the office letterhead: opening, members' table,
-then a table of topics and decisions under each committee's gold bar. Also reads such a file back.
+then a table of topics and decisions under each committee's bar, in the department's colours. Also reads such a file back.
 """
 import copy
 import io
@@ -15,7 +15,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
-GOLD = "947D27"
+GOLD = "947D27"            # drawn with this colour, then painted in the department's own (see _paint)
 FONT = "Times New Roman"
 DAYS = ("الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")
 ATTENDANCE = {"": "", "present": "", "absent": "غائب", "excused": "معتذر"}
@@ -170,6 +170,30 @@ def _letterhead(template_path, code):
     return doc, number
 
 
+def _bottom_line(paragraph):
+    pPr = paragraph._p.get_or_add_pPr()
+    for old in pPr.findall(qn("w:pBdr")):
+        pPr.remove(old)
+    line = parse_xml(f'<w:pBdr {nsdecls("w")}><w:bottom w:val="single" w:sz="18" w:space="4" w:color="B4871A"/></w:pBdr>')
+    before = ("pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr", "suppressLineNumbers")
+    at = sum(1 for c in pPr if c.tag in {qn("w:" + t) for t in before})
+    pPr.insert(at, line)
+
+
+def _paint(elements, design):
+    """Bars, the text on them and highlighted words take the department's colours."""
+    for el in elements:
+        for tc in el.iter(qn("w:tc")):
+            shd = tc.find(f"{qn('w:tcPr')}/{qn('w:shd')}")
+            if shd is not None and shd.get(qn("w:fill")) == GOLD:
+                shd.set(qn("w:fill"), design["bar"])
+                for color in tc.iter(qn("w:color")):
+                    color.set(qn("w:val"), design["bar_text"])
+        for color in el.iter(qn("w:color")):
+            if color.get(qn("w:val")) == GOLD:
+                color.set(qn("w:val"), design["accent"])
+
+
 def numbered(topics, with_skipped=False):
     """[(number, topic)] as printed: skipped topics are left out, or kept as postponed."""
     kept = [t for t in topics if with_skipped or not t["skipped"]]
@@ -177,12 +201,16 @@ def numbered(topics, with_skipped=False):
 
 
 def build(template_path, output, code, m):
-    """m: number, year, council_name, date, time, opening, dean, chair, members, topics, signers, with_skipped, show_votes."""
+    """m: number, year, council_name, date, time, opening, dean, chair, members, topics, signers, with_skipped, show_votes, design."""
     from services import word_editor as we
     from services.signatures import signature_grid
-    doc, _number = _letterhead(template_path, code)
+    doc, number = _letterhead(template_path, code)
     end = doc.element.body.find(qn("w:sectPr"))
-    add = end.addprevious
+    added = []
+
+    def add(el):
+        added.append(el)
+        end.addprevious(el)
     width = we._text_width_dxa(doc)
 
     add(_para([("محضر اجتماع المجلس رقم (", False), (str(m["number"]), True),
@@ -241,6 +269,9 @@ def build(template_path, output, code, m):
         add(_para("", 6, before=6, keep=True))
         add(signature_grid(width, blocks))
     add(_para("", 2))
+    _paint(added, m["design"])
+    if "essic" in template_path.rsplit("/", 1)[-1] and number is not None:       # the gold line of this letterhead
+        _bottom_line(number)
     if "vice_dean" in template_path:
         _page_numbers(doc)
     for t in doc.element.body.iter(qn("w:r")):

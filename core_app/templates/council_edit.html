@@ -3,9 +3,10 @@
 {% block page_title %}Council Meetings{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=4">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=5">
+{% include "_council_theme.html" %}
 <div class="rg">
-  <div class="rg-head"><div><h2>المجلس رقم <span id="headNo">{{ m.number }}</span></h2><p class="lead-text"><a href="{{ url_for('council_list') }}">كل الاجتماعات</a> · يُحفظ كل تغيير تلقائياً <span id="saveNote" class="saved" role="status"></span></p></div>
+  <div class="rg-head"><div><h2>المجلس رقم <span id="headNo">{{ m.number }}</span> <span class="rg-tag" style="background:var(--bar);color:var(--bar-text)">{{ council_design(m.office_code).name }}</span></h2><p class="lead-text"><a href="{{ url_for('council_list') }}">كل الاجتماعات</a> · يُحفظ كل تغيير تلقائياً <span id="saveNote" class="saved" role="status"></span></p></div>
     <a class="btn btn-navy" href="{{ url_for('council_present', meeting_id=m.id) }}"><i class="bi bi-easel2"></i> العرض على المجلس</a></div>
   <div class="ag-tabs" role="tablist">
     <button type="button" role="tab" data-tab="topics">الموضوعات</button><button type="button" role="tab" data-tab="details">البيانات والأعضاء</button><button type="button" role="tab" data-tab="invites">الدعوات</button><button type="button" role="tab" data-tab="minutes">المحضر</button>
@@ -19,6 +20,9 @@
   </section>
 
   <section id="tab-details" hidden>
+    {% if move_to %}<form class="rg-card" method="post" action="{{ url_for('council_move', meeting_id=m.id) }}" onsubmit="return confirm('نقل الاجتماع إلى هذه الجهة؟')"><h3>الجهة</h3>
+      <p class="hint">يأخذ المحضر وشاشة العرض والدعوات نموذج هذه الجهة وترقيمها ومستنداتها. لا يمكن النقل بعد إضافة مرفقات أو بدء الجلسة أو إصدار المحضر.</p>
+      <div class="d-flex gap-2 flex-wrap"><select class="form-select" name="office" style="max-width:340px" aria-label="الجهة"><option value="{{ m.office_code }}" selected>{{ council_design(m.office_code).name }}</option>{% for o in move_to %}<option value="{{ o.code }}">{{ o.name }}</option>{% endfor %}</select><button class="btn btn-light border">نقل</button></div></form>{% endif %}
     <form class="rg-card" id="details"><h3>بيانات الاجتماع</h3><div class="rg-grid">
       <div style="grid-column:1/-1"><label class="f" for="dName">اسم المجلس</label><input class="form-control" id="dName" name="council_name"></div>
       <div><label class="f" for="dNo">رقم المجلس</label><input type="number" min="1" class="form-control" id="dNo" name="number"></div>
@@ -95,6 +99,6 @@
 <script src="{{ url_for('static', filename='js/loading.js') }}?v=2"></script>
 <script src="{{ url_for('static', filename='js/council_agenda.js') }}?v=2"></script>
 <script>window.COUNCIL = { data: {{ data|tojson }}, autoOpening: {{ auto_opening|tojson }}, maxFile: {{ max_file }}, minutes: {{ url_for('council_preview', meeting_id=m.id)|tojson }} };</script>
-<script src="{{ url_for('static', filename='js/council_edit.js') }}?v=4"></script>
+<script src="{{ url_for('static', filename='js/council_edit.js') }}?v=5"></script>
 <script src="{{ url_for('static', filename='js/council_invites.js') }}?v=1"></script>
 {% endblock %}

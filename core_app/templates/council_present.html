@@ -3,9 +3,10 @@
 {% block page_title %}Council Meetings{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=4">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=5">
+{% include "_council_theme.html" %}
 <div class="rg">
-  <div class="rg-head"><div><h2>عرض المجلس رقم {{ m.number }}</h2><p class="lead-text"><a href="{{ url_for('council_edit', meeting_id=m.id) }}">العودة إلى التحضير والمحضر</a></p></div>
+  <div class="rg-head"><div><h2>عرض المجلس رقم {{ m.number }} <span class="rg-tag" style="background:var(--bar);color:var(--bar-text)">{{ council_design(m.office_code).name }}</span></h2><p class="lead-text"><a href="{{ url_for('council_edit', meeting_id=m.id) }}">العودة إلى التحضير والمحضر</a></p></div>
     <div class="rg-actions"><span id="saveNote" class="saved" role="status"></span><span class="hint" id="clock" style="font-variant-numeric:tabular-nums"></span>
       <button type="button" class="btn btn-light border" id="openScreen"><i class="bi bi-display"></i> فتح شاشة العرض</button>
       <button type="button" class="btn btn-success" id="start"><i class="bi bi-play-fill"></i> بدء الجلسة</button>
@@ -37,7 +38,7 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/loading.js') }}?v=2"></script>
-<script src="{{ url_for('static', filename='js/council_room.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/council_room.js') }}?v=3"></script>
 <script>window.COUNCIL = { id: {{ m.id }}, data: {{ data|tojson }}, address: {{ address|tojson }}, screen: {{ url_for('council_screen', meeting_id=m.id)|tojson }}, qr: {{ url_for('council_qr', meeting_id=m.id)|tojson }}, lib: {% include "_council_lib.html" %} };</script>
 <script src="{{ url_for('static', filename='js/council_agenda.js') }}?v=2"></script>
 <script src="{{ url_for('static', filename='js/council_present.js') }}?v=3"></script>

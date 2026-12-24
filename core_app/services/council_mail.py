@@ -104,19 +104,20 @@ def build(kind, x):
         plain += ["", ask, x["link"], private]
     m.set_content("\n".join(plain + ["", "وتفضلوا بقبول فائق الاحترام والتقدير،"]))
 
-    cell = "border:1px solid #947D27;padding:9px 12px;text-align:right;vertical-align:top"
-    rows = "".join(f'<tr><td style="{cell};background:#f4efdc;font-weight:bold;white-space:nowrap">{k}</td><td style="{cell}">{e(v)}</td></tr>' for k, v in facts)
+    look = x["design"]
+    cell = f"border:1px solid #{look['accent']};padding:9px 12px;text-align:right;vertical-align:top"
+    rows = "".join(f'<tr><td style="{cell};background:#{look["soft"]};font-weight:bold;white-space:nowrap">{k}</td><td style="{cell}">{e(v)}</td></tr>' for k, v in facts)
     agenda, section = "", None
     for n, s, t in topics:
         if s != section:
             section = s
             if s:
-                agenda += f'<tr><td colspan="2" style="{cell};background:#947D27;color:#000000;font-weight:bold;text-align:center">{e(one_line(s))}</td></tr>'
+                agenda += f'<tr><td colspan="2" style="{cell};background:#{look["bar"]};color:#{look["bar_text"]};font-weight:bold;text-align:center">{e(one_line(s))}</td></tr>'
         agenda += f'<tr><td style="{cell};text-align:center;white-space:nowrap">({n})</td><td style="{cell}">{e(one_line(t))}</td></tr>'
     button = lambda answer, text, look: (f'<a href="{e(x["link"])}?r={answer}" style="display:inline-block;padding:11px 26px;margin:0 0 8px 8px;'
                                          f'text-decoration:none;font-weight:bold;border:2px solid #0f2744;{look}">{text}</a>')
     body = (f'<div dir="rtl" lang="ar" style="font-family:\'Times New Roman\',Times,serif;font-size:17px;line-height:1.7;color:#0f2744;max-width:640px;margin:0 auto;text-align:right">'
-            f'<div style="border-top:5px solid #947D27;border-bottom:1px solid #947D27;padding:12px 0;font-size:20px;font-weight:bold">{e(one_line(x["council"]))}</div>'
+            f'<div style="border-top:5px solid #{look["bar"]};border-bottom:1px solid #{look["accent"]};padding:12px 0;font-size:20px;font-weight:bold">{e(one_line(x["council"]))}</div>'
             f'<p>السيد/ة {e(x["name"])}<br>تحية طيبة وبعد،</p><p>{e(intro)}</p><table dir="rtl" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:17px">{rows}</table>')
     if x.get("text"):
         body += f'<p>{e(x["text"]).replace(chr(10), "<br>")}</p>'

@@ -14,6 +14,7 @@ from flask import abort, jsonify, redirect, render_template, request, session, u
 
 import activity
 from models import CouncilInvitation, CouncilMeeting, CouncilMember, Document, db
+from services.council_design import design_of
 from services import council_mail as mail, council_minutes as minutes, reminders, stored_files
 
 BATCH = 5            # messages in one request; the page sends the next ones itself
@@ -70,7 +71,7 @@ def register(app, h, k):
 
     def compose(kind, m, name, link, reply="", file=None):
         s, number = settings(m), k.numbers(m)
-        x = {"name": name, "title": title(m), "council": m.council_name, "time": time_text(m), "place": s["place"], "reply": reply,
+        x = {"design": design_of(m.office_code), "name": name, "title": title(m), "council": m.council_name, "time": time_text(m), "place": s["place"], "reply": reply,
              "day_text": f"{minutes.DAYS[m.meeting_date.weekday()]} {minutes.day_text(m.meeting_date)}", "link": link, "reply_to": s["reply_to"],
              "text": s["text"] if kind in ("invite", "update") else "", "file": file, "topics": [], "ics": None}
         if s["agenda"] and kind in ("invite", "update"):

@@ -3,10 +3,19 @@
 (() => {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const OUTCOME = { accepted: 'موافقة', rejected: 'مرفوض', deferred: 'مؤجل' };
-  const FRAME = `<svg class="room-frame" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
-    <defs><linearGradient id="rg1" x1="0" x2="1"><stop offset="0" stop-color="#C9A84A"/><stop offset="1" stop-color="#8f6418"/></linearGradient></defs>
-    <path d="M90 14H1560M130 24H1550M1584 20V560M1574 30V520" stroke="#A98637" stroke-width="3" fill="none"/>
-    <path d="M0 690C130 800 420 860 980 900H0Z" fill="#dcd8c8"/><path d="M0 720C120 815 380 868 800 900H0Z" fill="url(#rg1)"/><path d="M0 700C90 815 300 880 560 900H0Z" fill="#0f1c2e"/></svg>`;
+  // The artwork of each department's own letterhead, drawn for a wide screen
+  const art = inner => `<svg class="room-frame" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">${inner}</svg>`;
+  const stripes = '<g fill="none" stroke-linejoin="miter"><path d="M1010 -4H1240L1262 9H1420L1610 64" stroke="#b4881a" stroke-width="9"/><path d="M1130 -8H1330L1350 4H1480L1610 34" stroke="#16264f" stroke-width="17"/><path d="M1500 -4L1610 14" stroke="#b4881a" stroke-width="12"/></g>';
+  const FRAMES = {
+    CSED: art(`<defs><linearGradient id="rg1" x1="0" x2="1"><stop offset="0" stop-color="#C9A84A"/><stop offset="1" stop-color="#8f6418"/></linearGradient></defs>
+      <path d="M90 14H1560M130 24H1550M1584 20V560M1574 30V520" stroke="#A98637" stroke-width="3" fill="none"/>
+      <path d="M0 690C130 800 420 860 980 900H0Z" fill="#dcd8c8"/><path d="M0 720C120 815 380 868 800 900H0Z" fill="url(#rg1)"/><path d="M0 700C90 815 300 880 560 900H0Z" fill="#0f1c2e"/>`),
+    ESSIC: art(`<g class="top"><path d="M0 0H700C430 8 120 22 0 92Z" fill="#b4871a"/><path d="M0 0H640C400 5 110 14 0 74Z" fill="#fff"/><path d="M0 0H600C370 3 100 10 0 62Z" fill="#292558"/></g>
+      <path d="M0 846C480 868 1040 862 1600 742V900H0Z" fill="#b4871a"/><path d="M0 856C500 880 1080 874 1600 766V900H0Z" fill="#fff"/><path d="M0 864C520 888 1100 882 1600 782V900H0Z" fill="#292558"/>`),
+    AIE: art('<g class="top">' + stripes + '</g>' + `<g transform="translate(0 900) scale(1.25 2.1) rotate(180) translate(-1600 0)">${stripes}</g>`),
+  };
+  const DESIGN = window.COUNCIL_DESIGN || { code: 'CSED', logos: [] };
+  const logos = () => { const d = el('div', 'dept-logos'); DESIGN.logos.forEach(src => d.append(Object.assign(el('img'), { src, alt: '' }))); return d; };
 
   const loaded = {};
   const script = src => loaded[src] ||= new Promise((ok, no) => {
@@ -78,7 +87,7 @@
   window.RoomView = class {
     constructor(host, opts) {
       this.o = opts; this.host = host; host.classList.add('room');
-      host.innerHTML = FRAME + '<div class="room-head"><b></b><span></span></div><div class="room-main"></div><div class="room-file" hidden><header><div></div><button type="button">العودة للموضوع</button></header><div class="file-pages" tabindex="0"></div></div>';
+      host.innerHTML = (FRAMES[DESIGN.code] || FRAMES.CSED) + '<div class="room-head"><b></b><span></span></div><div class="room-main"></div><div class="room-file" hidden><header><div></div><button type="button">العودة للموضوع</button></header><div class="file-pages" tabindex="0"></div></div>';
       this.head = host.querySelector('.room-head'); this.main = host.querySelector('.room-main'); this.panel = host.querySelector('.room-file');
       this.main.append(Loading.note('جارٍ تحميل الاجتماع…'));
       this.files = new FileView(this.panel.querySelector('.file-pages'), opts.lib);
@@ -104,7 +113,7 @@
       const c = el('div', 'room-center'), h = el('h1');
       if (s.status === 'closed' || s.end) h.textContent = s.end ? 'انتهت الموضوعات' : 'انتهت الجلسة';
       else { h.append('اجتماع المجلس رقم (', el('em', '', s.number), ')'); }
-      c.append(h, el('p', '', s.name), el('p', '', `جلسة ${s.day}`));
+      c.append(logos(), h, el('p', '', s.name), el('p', '', `جلسة ${s.day}`));
       if (s.status === 'draft') c.append(el('p', '', 'لم تبدأ الجلسة بعد. ستظهر الموضوعات هنا تلقائياً.'));
       if (s.status === 'live' && !s.end && this.o.qr) { const i = el('img'); i.src = this.o.qr; i.alt = 'رمز الانضمام'; c.append(i, el('p', '', 'امسح الرمز للمتابعة والتصويت من هاتفك')); }
       return c;
@@ -144,7 +153,10 @@
       let s = Math.min(w / 46, h / 24);
       const set = () => this.host.style.setProperty('--s', s + 'px');
       set();
-      while (s > 5 && this.main.scrollHeight > this.main.clientHeight + 1) { s *= .95; set(); }
+      // also clear of the artwork at the bottom, which is the padding of the main part
+      const over = () => this.main.scrollHeight > this.main.clientHeight + 1 || (this.main.lastElementChild
+        && this.main.lastElementChild.getBoundingClientRect().bottom > this.main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(this.main).paddingBottom) + 1);
+      while (s > 5 && over()) { s *= .95; set(); }
     }
     showFile() {
       const t = this.s?.topic;

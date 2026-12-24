@@ -23,9 +23,10 @@ from sqlalchemy.exc import IntegrityError
 import activity
 import council_invites
 from models import (CouncilFile, CouncilInvitation, CouncilMeeting, CouncilMember, CouncilTopic, CouncilVote, Document, TrashItem, db)
-from offices import get_current_office, get_office_by_code
+from offices import OFFICE_CONFIGS, get_current_office, get_office_by_code, set_current_office
 from services import council_minutes as minutes, stored_files
 from registers import cairo_time
+from services.council_design import design_of
 from services.signatures import clean_signers, qr_png
 
 MONTHS = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
@@ -103,7 +104,7 @@ def register(app, h):
 
     def minutes_data(m):
         o = options_of(m)
-        return {**o, "number": m.number, "year": m.academic_year, "council_name": m.council_name, "date": m.meeting_date,
+        return {**o, "design": design_of(m.office_code), "number": m.number, "year": m.academic_year, "council_name": m.council_name, "date": m.meeting_date,
                 "time": m.meeting_time or "", "opening": m.opening or "", "dean": m.dean or "", "chair": m.chair or "",
                 "members": [{"name": p.name, "role": p.role, "attendance": p.attendance} for p in m.members],
                 "topics": [{"section": t.section, "title": t.title, "decision": t.decision, "skipped": t.skipped,
@@ -144,6 +145,15 @@ def register(app, h):
             out["last"] = (f"الشهر السابق: {MONTHS[before.month - 1]} {before.year} ({label})", start, before)
         out["all"] = ("كل مستندات الجهة", None, None)
         return out
+
+    def defaults(office):
+        """The council's name, its chair and the signatures of a department."""
+        return (NAMES.get(office["code"], f"مجلس {office['name']}"),
+                f"السيد الأستاذ (م) الدكتور/ {office['manager_name']}، {office['manager_title']}",
+                [{"title": office["manager_title"], "name": f"الأستاذ (م) الدكتور/ {office['manager_name']}"}, {"title": "أمين المجلس", "name": ""}])
+
+    def movable(m):
+        return m.status == "draft" and not m.document_id and not any(t.files for t in m.topics)
 
     def renumber(m):
         for i, t in enumerate(sorted(m.topics, key=lambda t: (t.position, t.id or 0))):
@@ -186,12 +196,10 @@ def register(app, h):
         source = db.session.get(CouncilMeeting, form.get("copy_from", type=int) or 0)
         if source and (source.office_code != office["code"] or source.deleted_at):
             source = None
-        manager = f"السيد الأستاذ (م) الدكتور/ {office['manager_name']}، {office['manager_title']}"
-        signers = [{"title": office["manager_title"], "name": f"الأستاذ (م) الدكتور/ {office['manager_name']}"},
-                   {"title": "أمين المجلس", "name": ""}]
+        _name, manager, signers = defaults(office)
         m = CouncilMeeting(
             office_code=office["code"], number=max(1, min(form.get("number", 1, type=int), 9999)),
-            council_name=clean(form.get("name"), 300) or NAMES.get(office["code"], f"مجلس {office['name']}"),
+            council_name=clean(form.get("name"), 300) or _name,
             academic_year=clean(form.get("year"), 20) or academic_year(day), meeting_date=day, meeting_time=clean(form.get("time"), 100),
             dean=source.dean if source else "", chair=source.chair if source else manager,
             options=copied_options(source) if source else json.dumps({"signers": signers}, ensure_ascii=False),
@@ -210,8 +218,10 @@ def register(app, h):
     @login_required
     def council_edit(meeting_id):
         m = staff_meeting(meeting_id)
+        set_current_office(m.office_code)                  # the menu shows the meeting's department, not the one opened before
         doc = db.session.get(Document, m.document_id) if m.document_id else None
-        return render_template("council_edit.html", m=m, doc=doc, data=meeting_json(m), max_file=max_file,
+        move_to = [o for o in OFFICE_CONFIGS.values() if o["code"] not in office_codes(m) and h.can_access(o["code"])] if movable(m) else []
+        return render_template("council_edit.html", m=m, doc=doc, move_to=move_to, data=meeting_json(m), max_file=max_file,
                                auto_opening=minutes.opening_text({**minutes_data(m), "opening": ""}))
 
     def meeting_json(m):
@@ -230,6 +240,35 @@ def register(app, h):
             flash("اجتماع هذا المحضر غير موجود. قد يكون في سلة المحذوفات.", "warning")
             return redirect(url_for("documents"))
         return redirect(url_for("council_edit", meeting_id=m.id))
+
+    @app.context_processor
+    def council_look():
+        return {"council_design": design_of}
+
+    @app.route("/council/<int:meeting_id>/office", methods=["POST"])
+    @login_required
+    def council_move(meeting_id):
+        """A meeting prepared under the wrong department moves to the right one, with its topics and members."""
+        m, code = staff_meeting(meeting_id), request.form.get("office") or ""
+        back = redirect(url_for("council_edit", meeting_id=m.id))
+        if code not in OFFICE_CONFIGS or not h.can_access(code):
+            abort(403)
+        if code in office_codes(m):
+            return back
+        if not movable(m):
+            flash("لا يمكن نقل الاجتماع بعد إضافة مرفقات أو بدء الجلسة أو إصدار المحضر.", "warning")
+            return back
+        old, new, o = defaults(get_office_by_code(m.office_code)), defaults(OFFICE_CONFIGS[code]), load(m.options)
+        if m.council_name == old[0]:                       # what was written by hand stays
+            m.council_name = new[0]
+        if m.chair == old[1]:
+            m.chair = new[1]
+        o["signers"] = [new[2][0] if s == clean_signers(old[2])[0] else s for s in clean_signers(o.get("signers"))]
+        m.options, m.office_code = json.dumps(o, ensure_ascii=False), code
+        activity.note("council", m, "edited", f"نُقل إلى {OFFICE_CONFIGS[code]['name']}")
+        db.session.commit()
+        flash("نُقل الاجتماع. راجع اسم المجلس والرئيس والتوقيعات.", "success")
+        return back
 
     @app.route("/council/<int:meeting_id>/delete", methods=["POST"])
     @login_required
@@ -624,6 +663,7 @@ def register(app, h):
     @login_required
     def council_present(meeting_id):
         m = staff_meeting(meeting_id)
+        set_current_office(m.office_code)
         return render_template("council_present.html", m=m, data=console_json(m), address=room_address(m))
 
     @app.route("/council/<int:meeting_id>/screen")
