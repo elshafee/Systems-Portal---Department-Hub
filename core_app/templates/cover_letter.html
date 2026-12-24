@@ -65,6 +65,7 @@
             <div class="col-12 mb-4">
               <label class="form-label fw-bold" for="notes">توجيهات للذكاء الاصطناعي (اختياري)</label>
               <textarea class="form-control" id="notes" name="notes" rows="3" placeholder="مثال: أوصي بالموافقة، والأمر عاجل قبل بداية الفصل الدراسي">{{ form.notes }}</textarea>
+              <label class="small mt-2 d-block"><input type="checkbox" name="private" value="1" {{ 'checked disabled' if ai_always_private() }}> نص سري: استخدم Groq أو Cloudflare فقط</label>
             </div>
           </div>
 

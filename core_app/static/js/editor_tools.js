@@ -258,7 +258,7 @@
         $('wtAi').classList.add('busy'); box.classList.add('ai-busy'); say('جارٍ العمل على النص…');
         try {
             const resp = await fetch($('wtAi').dataset.url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ html: holder.innerHTML, action, instruction }) });
+                body: JSON.stringify({ html: holder.innerHTML, action, instruction, private: $('wtAiPrivate').checked }) });
             const type = resp.headers.get('content-type') || '';
             if (!resp.ok || !type.includes('json')) throw new Error(resp.status === 504 ? 'استغرق الطلب وقتاً طويلاً. حدد جزءاً أقصر.' : 'تعذر الوصول إلى المساعد. حدّث الصفحة وحاول مرة أخرى.');
             const data = await resp.json();

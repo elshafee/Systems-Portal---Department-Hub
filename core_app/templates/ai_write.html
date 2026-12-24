@@ -48,6 +48,7 @@
       {% if providers|length > 1 %}
       <select name="provider" aria-label="مزود الذكاء الاصطناعي"><option value="">أي مزود متاح</option>{% for p in providers %}<option {{ 'selected' if form.provider == p }}>{{ p }}</option>{% endfor %}</select>
       {% endif %}
+      <label class="small d-inline-flex align-items-center gap-1"><input type="checkbox" name="private" value="1" {{ 'checked' if form.private == '1' }} {{ 'checked disabled' if ai_always_private() }}> نص سري: استخدم Groq أو Cloudflare فقط</label>
       <button type="submit" class="btn-primary-custom aiw-go" id="aiw-go" {{ 'disabled' if not providers }}><i class="bi bi-stars"></i> اكتب المستند</button>
     </div>
   </div>

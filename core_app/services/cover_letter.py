@@ -77,7 +77,7 @@ def source_text(doc, folders, download=None):
     return _docx_to_text(path)[:MAX_SOURCE_CHARS] if os.path.exists(path) else ''
 
 
-def draft_cover_letter(doc, text, recipient, position, subject, signer_title, notes, user_email):
+def draft_cover_letter(doc, text, recipient, position, subject, signer_title, notes, user_email, private=False):
     """Returns {"success", "html" | "error", "model"}."""
     date = doc.created_at.strftime('%d/%m/%Y') if doc.created_at else ''
     message = f"""بيانات خطاب التغطية:
@@ -99,7 +99,7 @@ def draft_cover_letter(doc, text, recipient, position, subject, signer_title, no
 توجيهات إضافية من المدير: {notes or 'لا يوجد'}
 
 اكتب نص خطاب التغطية فقط بين <text> و </text>."""
-    result = run_providers(COVER_SYSTEM, message, user_email)
+    result = run_providers(COVER_SYSTEM, message, user_email, private=private)
     if not result["success"]:
         return result
 

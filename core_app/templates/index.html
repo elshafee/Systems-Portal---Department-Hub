@@ -777,7 +777,7 @@
 <script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/docx_pages.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/editor_images.js') }}?v=3"></script>
-<script src="{{ url_for('static', filename='js/editor_tools.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/editor_tools.js') }}?v=3"></script>
 <script>
     // ── Exact live preview ──────────────────────────────────────────────────
     // Builds the real .docx on the server (same code as the final download) and
@@ -1991,6 +1991,7 @@
         'lib': url_for('static', filename='vendor/pdf-3.11.174.min.js'),
         'worker': url_for('static', filename='vendor/pdf.worker-3.11.174.min.js'),
         'reader': url_for('static', filename='js/pdf_report.js') + '?v=1',
+        'improve': {'url': url_for('ai_improve_text'), 'settings': url_for('settings_page'), 'private': ai_always_private()},
         'stampUrl': url_for('stamp')} | tojson }};
     const OPENING_PARAGRAPH_HTML = `<p dir="rtl" style="text-align: right;">${OPENING_SENTENCE}</p>`;
     // A draft prepared by the server (AI cover letter)
@@ -2063,5 +2064,7 @@
     updateImageSizes();
     updateHeaderVisibility();
 </script>
-{% if not prefill %}<script src="{{ url_for('static', filename='js/pdf_report_form.js') }}?v=1"></script>{% endif %}
+{% if not prefill %}<link rel="stylesheet" href="{{ url_for('static', filename='css/ai_improve.css') }}?v=1">
+<script src="{{ url_for('static', filename='js/ai_improve.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/pdf_report_form.js') }}?v=2"></script>{% endif %}
 {% endblock %}

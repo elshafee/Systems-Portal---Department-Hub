@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+
+{% block title %}Cover Letter — {{ SYSTEM_OFFICE_CODE }}{% endblock %}
+{% block page_title %}AI Cover Letter{% endblock %}
+{% block page_subtitle %}خطاب تغطية لرفع خطاب إلى جهة أعلى{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-9 col-xl-8">
+    <div class="card-custom">
+      <div class="card-header-custom">
+        <div class="icon-wrap"><i class="bi bi-envelope-paper"></i></div>
+        <div>
+          <h2>إنشاء خطاب تغطية</h2>
+          <p>يلخص الذكاء الاصطناعي الخطاب الأصلي ويكتب خطاباً باسم المدير، ثم تراجعه قبل الإصدار</p>
+        </div>
+      </div>
+      <div class="card-body-custom" dir="rtl" style="text-align:right;">
+        <div class="p-3 mb-4 rounded border" style="background:#f8fafc;">
+          <div class="small text-muted mb-1">الخطاب الأصلي</div>
+          <div class="fw-bold" style="color:#0f2744;">{{ doc.subject or doc.file_title or doc.filename }}</div>
+          <div class="small text-muted mt-1">
+            <span dir="ltr">{{ doc.full_code }}</span>
+            {% if doc.sender or doc.username %}· من: {{ doc.sender or doc.username }}{% endif %}
+            · <span dir="ltr">{{ doc.created_at.strftime('%d/%m/%Y') }}</span>
+          </div>
+        </div>
+
+        <form method="POST" id="cover-form">
+          <div class="mb-4">
+            <label class="form-label fw-bold">إلى من يُرسل؟</label>
+            <div class="d-flex gap-2 flex-wrap">
+              {% for p in presets %}
+              <button type="button" class="btn btn-outline-primary preset-btn" data-preset="{{ p|tojson|forceescape }}">{{ p.label }}</button>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="col-12 mb-3">
+              <label class="form-label fw-bold" for="recipient">المرسل إليه</label>
+              <input class="form-control" id="recipient" name="recipient" value="{{ form.recipient }}" required>
+            </div>
+            <div class="col-md-6 mb-3">
+              <label class="form-label fw-bold" for="holder_name">عناية السيد (الاسم)</label>
+              <input class="form-control" id="holder_name" name="holder_name" value="{{ form.holder_name }}" placeholder="مثال: الأستاذ الدكتور/ ..." required>
+            </div>
+            <div class="col-md-6 mb-3">
+              <label class="form-label fw-bold" for="position">الصفة</label>
+              <input class="form-control" id="position" name="position" value="{{ form.position }}" required>
+            </div>
+            <div class="col-12 mb-3">
+              <label class="form-label fw-bold" for="subject">الموضوع</label>
+              <input class="form-control" id="subject" name="subject" value="{{ form.subject }}" required>
+            </div>
+            <div class="col-12 mb-3">
+              <label class="form-label fw-bold" for="office">يُرسل بصفة</label>
+              <select class="form-select" id="office" name="office">
+                {% for o in offices %}
+                <option value="{{ o.code }}" {% if o.code == form.office %}selected{% endif %}>{{ o.manager_title }}</option>
+                {% endfor %}
+              </select>
+              <div class="form-text">يحدد القالب والتوقيع والرقم المسلسل لخطاب التغطية.</div>
+            </div>
+            <div class="col-12 mb-4">
+              <label class="form-label fw-bold" for="notes">توجيهات للذكاء الاصطناعي (اختياري)</label>
+              <textarea class="form-control" id="notes" name="notes" rows="3" placeholder="مثال: أوصي بالموافقة، والأمر عاجل قبل بداية الفصل الدراسي">{{ form.notes }}</textarea>
+            </div>
+          </div>
+
+          <div class="d-flex gap-2 align-items-center flex-wrap">
+            <button type="submit" class="btn-primary-custom" id="cover-submit"><i class="bi bi-stars"></i> كتابة خطاب التغطية</button>
+            <a href="{{ url_for('documents') }}" class="btn btn-link text-secondary">إلغاء</a>
+          </div>
+          <div class="form-text mt-2">يُرسل نص الخطاب الأصلي إلى مزود الذكاء الاصطناعي المضاف في <a href="{{ url_for('settings_page') }}">الإعدادات</a>.</div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const presetButtons = document.querySelectorAll('.preset-btn');
+  presetButtons.forEach(btn => btn.addEventListener('click', () => {
+    const preset = JSON.parse(btn.dataset.preset);
+    ['recipient', 'holder_name', 'position'].forEach(k => { document.getElementById(k).value = preset[k]; });
+    presetButtons.forEach(b => b.classList.toggle('active', b === btn));
+    const empty = ['recipient', 'holder_name', 'position'].map(k => document.getElementById(k)).find(f => !f.value);
+    if (empty) empty.focus();
+  }));
+  document.getElementById('cover-form').addEventListener('submit', () => {
+    const b = document.getElementById('cover-submit');
+    b.disabled = true;
+    b.innerHTML = '<span class="spinner-border spinner-border-sm"></span> جارٍ الكتابة…';
+  });
+  window.addEventListener('pageshow', () => {   // back button: make the form usable again
+    const b = document.getElementById('cover-submit');
+    b.disabled = false;
+    b.innerHTML = '<i class="bi bi-stars"></i> كتابة خطاب التغطية';
+  });
+</script>
+{% endblock %}

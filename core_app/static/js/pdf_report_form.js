@@ -74,6 +74,13 @@
       const d = el('details', ''); d.append(el('summary', 'أسطر لم تُنقل إلى النص (ترويسة وخاتمة وتذييل)'));
       [...new Set(r.removed)].forEach(t => d.append(el('div', t, { className: 'small text-muted', dir: 'auto' }))); parts.push(d);
     }
+    const better = el('button', '✨ تحسين بالذكاء الاصطناعي', { type: 'button', className: 'btn btn-sm btn-primary mt-2' }), after = el('span', '', { className: 'small me-2' });
+    after.setAttribute('role', 'status');
+    better.onclick = () => AiImprove.open(editor, { ...C.improve, done: n => {
+      syncEditorToHidden(); syncLivePreview(); if (window.scheduleExactPreview) scheduleExactPreview(0);
+      after.textContent = `عُدّلت ${n} فقرة. للتراجع استخدم زر التراجع في المحرر.`;
+    } });
+    parts.push(el('div', '')); parts.at(-1).append(better, after);
     say(r.warnings.length ? 'warning' : 'info', parts);
   }
 

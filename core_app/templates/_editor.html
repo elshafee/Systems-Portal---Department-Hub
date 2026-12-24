@@ -98,6 +98,7 @@
       <button type="button" class="wt-ai-go" data-ai="custom">تنفيذ</button>
       <button type="button" data-ai="close" aria-label="إغلاق"><i class="bi bi-x-lg"></i></button>
     </div>
+    <label style="font-size:13px"><input type="checkbox" id="wtAiPrivate" form="__none__" {{ 'checked disabled' if ai_always_private() }}> نص سري: Groq أو Cloudflare فقط</label>
     <span id="wtAiInfo" role="status"></span>
   </div>
   <div class="wt-sub" id="wtFind" hidden>

@@ -312,7 +312,7 @@ def write_document(form, reference, user_email):
     if reference:
         message += f"\n\nمادة مرجعية:\n<source>\n{reference[:MAX_REFERENCE_CHARS]}\n</source>"
 
-    result = run_providers(WRITER_SYSTEM, message, user_email, prefer=form["provider"])
+    result = run_providers(WRITER_SYSTEM, message, user_email, prefer=form["provider"], private=form.get("private") == "1")
     if not result["success"]:
         return result
     raw = result["text"]
@@ -344,7 +344,7 @@ def write_document(form, reference, user_email):
     }
 
 
-def edit_text(body_html, action, instruction, user_email):
+def edit_text(body_html, action, instruction, user_email, private=False):
     """Apply a quick action or a free instruction to a piece of the editor's content."""
     order = EDIT_ACTIONS[action][1] if action in EDIT_ACTIONS else instruction
     if not order:
@@ -354,7 +354,7 @@ def edit_text(body_html, action, instruction, user_email):
         return {"success": False, "error": "لا يوجد نص للعمل عليه."}
     if len(text) > MAX_EDIT_CHARS:
         return {"success": False, "error": "النص طويل جداً. حدد جزءاً منه ثم أعد المحاولة."}
-    result = run_providers(EDITOR_SYSTEM, f"التعليمات:\n{order[:2000]}\n\nالنص:\n<source>\n{text or '(فارغ: اكتب نصاً جديداً حسب التعليمات)'}\n</source>", user_email)
+    result = run_providers(EDITOR_SYSTEM, f"التعليمات:\n{order[:2000]}\n\nالنص:\n<source>\n{text or '(فارغ: اكتب نصاً جديداً حسب التعليمات)'}\n</source>", user_email, private=private)
     if not result["success"]:
         return result
     body, complete = _tag('body', result["text"])

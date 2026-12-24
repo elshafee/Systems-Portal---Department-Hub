@@ -22,7 +22,7 @@ from werkzeug.utils import secure_filename
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from models import db, Document, User, Contact, KeepAlive
+from models import db, Document, User, Contact, KeepAlive, Setting
 from services.numbering import get_next_serial, build_full_code
 from services.word_editor import replace_placeholder
 import activity  # noqa: F401  (records the history of every document)
@@ -1972,7 +1972,8 @@ def cover_letter(doc_id):
                 flash("تعذر قراءة نص الخطاب الأصلي، لذلك لا يمكن تلخيصه.", "danger")
             else:
                 result = draft_cover_letter(doc, text, form["recipient"], form["position"], form["subject"],
-                                            signer, form["notes"], session["user"]["email"])
+                                            signer, form["notes"], session["user"]["email"],
+                                            private=request.form.get("private") == "1")
                 if result["success"]:
                     set_current_office(form["office"])
                     return render_new_letter(form["office"], prefill={
@@ -2413,10 +2414,10 @@ def ai_step1():
 
     office = get_current_office()
     user_email = session["user"]["email"]
-    names = {"gemini": "Gemini", "groq": "Groq", "deepseek": "DeepSeek"}
+    names = {"gemini": "Gemini", "groq": "Groq", "cloudflare": "Cloudflare", "deepseek": "DeepSeek"}
     providers = [names[k] for k, v in get_user_keys(user_email).items() if v]
     form = {"prompt": "", "doc_type": "auto", "tone": "formal", "length": "medium", "language": "ar",
-            "provider": "", "recipient": "", "holder_name": "", "position": "", "reference": ""}
+            "provider": "", "recipient": "", "holder_name": "", "position": "", "reference": "", "private": ""}
 
     if request.method == "POST":
         form = {k: request.form.get(k, "").strip() or default for k, default in form.items()}
@@ -2474,8 +2475,31 @@ def ai_edit_text():
     from services.ai_writer import edit_text
     data = request.get_json(silent=True) or {}
     result = edit_text(str(data.get("html") or ""), str(data.get("action") or ""),
-                       str(data.get("instruction") or "").strip(), session["user"]["email"])
+                       str(data.get("instruction") or "").strip(), session["user"]["email"],
+                       private=data.get("private") is True)
     return jsonify(result)
+
+
+@app.route("/api/ai/improve", methods=["POST"])
+@login_required
+def ai_improve_text():
+    """Some paragraphs of a reformatted report: the improved wording of each, with what must be checked."""
+    from services.ai_improve import improve
+    data = request.get_json(silent=True) or {}
+    return jsonify(improve(data.get("items"), data.get("mode"), session["user"]["email"], data.get("private") is True))
+
+
+@app.route("/settings/test", methods=["POST"])
+@login_required
+def settings_test_key():
+    from services.ai_generator import test_provider
+    return jsonify(test_provider(str((request.get_json(silent=True) or {}).get("provider") or ""), session["user"]["email"]))
+
+
+@app.context_processor
+def ai_privacy():
+    from services.ai_generator import always_private
+    return {"ai_always_private": lambda: always_private((session.get("user") or {}).get("email", ""))}
 
 
 @app.route("/api/cleanup_previews", methods=["POST", "GET"])
@@ -2498,9 +2522,15 @@ def settings_page():
         flash("User not found in database.", "danger")
         return redirect(url_for('documents'))
 
-    from services.ai_generator import encrypt_api_key, get_user_keys
+    from services.ai_generator import always_private, cloudflare_setting, encrypt_api_key, get_user_keys, model_name, private_setting
 
     if request.method == "POST":
+        account, token = request.form.get("cloudflare_account", "").strip().lower(), request.form.get("cloudflare_token", "").strip()
+        if (account or token) and not (re.fullmatch(r"[0-9a-f]{32}", account) and token):
+            flash("لم يُحفظ شيء: يحتاج Cloudflare إلى رقم الحساب (32 حرفاً ورقماً) والمفتاح معاً.", "danger")
+            return redirect(url_for('settings_page'))
+        Setting.write(cloudflare_setting(user_email), encrypt_api_key(f"{account}:{token}") if token else "")
+        Setting.write(private_setting(user_email), "1" if request.form.get("always_private") == "1" else "0")
         gemini = request.form.get("gemini_key", "").strip()
         groq = request.form.get("groq_key", "").strip()
         deepseek = request.form.get("deepseek_key", "").strip()
@@ -2514,7 +2544,9 @@ def settings_page():
         return redirect(url_for('settings_page'))
 
     user_keys = get_user_keys(user_email)
-    return render_template("settings.html", user_keys=user_keys)
+    account, _, token = user_keys.get("cloudflare", "").partition(":")
+    return render_template("settings.html", user_keys=user_keys, cf_account=account, cf_token=token, private=always_private(user_email),
+                           models={n: model_name(n) for n in ("Groq", "Cloudflare", "Gemini", "DeepSeek")})
 
 
 # ─── Contacts Management ─────────────────────────────────────────────────────
