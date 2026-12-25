@@ -1,221 +1,657 @@
 // Preparing a council meeting: agenda, attachments, members and the minutes.
 (() => {
-  const C = window.COUNCIL, $ = id => document.getElementById(id);
-  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  let topics = C.data.topics, members = C.data.members, signers = C.data.signers, pending = 0;
+  const C = window.COUNCIL,
+    $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  let topics = C.data.topics,
+    members = C.data.members,
+    signers = C.data.signers,
+    pending = 0;
 
-  const say = (text, bad) => { $('saveNote').textContent = text ? '· ' + text : ''; $('saveNote').classList.toggle('err', !!bad); };
+  const say = (text, bad) => {
+    $('saveNote').textContent = text ? '· ' + text : '';
+    $('saveNote').classList.toggle('err', !!bad);
+  };
   // quiet: saving while typing only says so beside the title
   async function api(path, body, quiet) {
-    const file = body instanceof FormData, done = quiet === 'silent' ? null : quiet ? say('جارٍ الحفظ…') : Loading.start();
+    const file = body instanceof FormData,
+      done = quiet === 'silent' ? null : quiet ? say('جارٍ الحفظ…') : Loading.start();
     pending++;
     try {
-      const r = await fetch(`/api/council/${C.data.id}/${path}`, { method: 'POST', body: file ? body : JSON.stringify(body), headers: file ? {} : { 'Content-Type': 'application/json' } });
+      const r = await fetch(`/api/council/${C.data.id}/${path}`, {
+        method: 'POST',
+        body: file ? body : JSON.stringify(body),
+        headers: file ? {} : { 'Content-Type': 'application/json' },
+      });
       const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error || (r.status === 413 ? 'الملف أكبر من المسموح.' : 'تعذر الحفظ. تحقق من الاتصال ثم حاول مرة أخرى.'));
+      if (!r.ok)
+        throw new Error(
+          out.error || (r.status === 413 ? 'الملف أكبر من المسموح.' : 'تعذر الحفظ. تحقق من الاتصال ثم حاول مرة أخرى.'),
+        );
       return out;
-    } finally { pending--; done?.(); }
+    } finally {
+      pending--;
+      done?.();
+    }
   }
   async function topicAction(body) {
-    try { const out = await api('topics', body); topics = out.topics; drawTopics(); say('حُفظ'); return out; } catch (e) { say(e.message, true); return null; }
+    try {
+      const out = await api('topics', body);
+      topics = out.topics;
+      drawTopics();
+      say('حُفظ');
+      return out;
+    } catch (e) {
+      say(e.message, true);
+      return null;
+    }
   }
 
   // ── Tabs ──
   const tabs = [...document.querySelectorAll('[data-tab]')];
   function openTab(name) {
-    if (!tabs.some(b => b.dataset.tab === name)) name = 'topics';
-    tabs.forEach(b => { const on = b.dataset.tab === name; b.setAttribute('aria-selected', on); $('tab-' + b.dataset.tab).hidden = !on; });
+    if (!tabs.some((b) => b.dataset.tab === name)) name = 'topics';
+    tabs.forEach((b) => {
+      const on = b.dataset.tab === name;
+      b.setAttribute('aria-selected', on);
+      $('tab-' + b.dataset.tab).hidden = !on;
+    });
     history.replaceState(null, '', '#' + name);
     if (name === 'minutes') drawMinutes();
     if (name === 'invites') window.councilInvites?.open();
   }
-  tabs.forEach(b => b.onclick = () => openTab(b.dataset.tab));
+  tabs.forEach((b) => (b.onclick = () => openTab(b.dataset.tab)));
 
   // ── Agenda ──
   let dragged = null;
-  const move = (from, to) => { if (to >= 0 && to < topics.length && to !== from) topicAction({ action: 'order', order: moveTopic(topics, from, to) }); };
+  const move = (from, to) => {
+    if (to >= 0 && to < topics.length && to !== from)
+      topicAction({ action: 'order', order: moveTopic(topics, from, to) });
+  };
   function drawTopics() {
-    const box = $('agenda'); box.replaceChildren();
-    $('sections').replaceChildren(...[...new Set(topics.map(t => t.section).filter(Boolean))].map(s => new Option(s)));
-    if (!topics.length) { const e = el('div', 'rg-card rg-empty'); e.append(el('i', 'bi bi-list-ol'), 'لا توجد موضوعات بعد. أضف الأول، أو استورد محضراً سابقاً بصيغة Word.'); box.append(e); return; }
+    const box = $('agenda');
+    box.replaceChildren();
+    $('sections').replaceChildren(
+      ...[...new Set(topics.map((t) => t.section).filter(Boolean))].map((s) => new Option(s)),
+    );
+    if (!topics.length) {
+      const e = el('div', 'rg-card rg-empty');
+      e.append(el('i', 'bi bi-list-ol'), 'لا توجد موضوعات بعد. أضف الأول، أو استورد محضراً سابقاً بصيغة Word.');
+      box.append(e);
+      return;
+    }
     let section = null;
     topics.forEach((t, i) => {
       if (t.section !== section) {
         section = t.section;
-        const bar = el('div', 'ag-sec', ''), edit = el('button', '', 'تعديل الاسم'); edit.type = 'button';
+        const bar = el('div', 'ag-sec', ''),
+          edit = el('button', '', 'تعديل الاسم');
+        edit.type = 'button';
         bar.append(el('span', '', section || 'بدون عنوان'), edit);
-        edit.onclick = () => { const n = prompt('اسم اللجنة أو الوحدة:', t.section); if (n !== null) topicAction({ action: 'section', old: t.section, new: n.trim() }); };
+        edit.onclick = () => {
+          const n = prompt('اسم اللجنة أو الوحدة:', t.section);
+          if (n !== null) topicAction({ action: 'section', old: t.section, new: n.trim() });
+        };
         box.append(bar);
       }
-      const row = el('div', 'ag-topic' + (t.skipped ? ' skipped' : '')), body = el('div'), tools = el('div', 'ag-tools');
-      const grip = el('span', 'grip bi bi-grip-vertical'); grip.title = 'اسحب لتغيير الترتيب';
-      grip.onmousedown = () => { row.draggable = true; }; row.onmouseup = () => { row.draggable = false; };
-      row.ondragstart = e => { dragged = i; row.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); };
-      row.ondragend = () => { dragged = null; row.draggable = false; row.classList.remove('drag'); };
-      row.ondragover = e => { if (dragged !== null) { e.preventDefault(); row.classList.add('drop'); } }; row.ondragleave = () => row.classList.remove('drop');
-      row.ondrop = e => { e.preventDefault(); row.classList.remove('drop'); if (dragged !== null && dragged !== i) move(dragged, dragged < i ? i - 1 : i); };
-      body.append(el('div', 'ti', t.title)); if (t.decision) body.append(el('div', 'de', 'القرار: ' + t.decision));
+      const row = el('div', 'ag-topic' + (t.skipped ? ' skipped' : '')),
+        body = el('div'),
+        tools = el('div', 'ag-tools');
+      const grip = el('span', 'grip bi bi-grip-vertical');
+      grip.title = 'اسحب لتغيير الترتيب';
+      grip.onmousedown = () => {
+        row.draggable = true;
+      };
+      row.onmouseup = () => {
+        row.draggable = false;
+      };
+      row.ondragstart = (e) => {
+        dragged = i;
+        row.classList.add('drag');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(i));
+      };
+      row.ondragend = () => {
+        dragged = null;
+        row.draggable = false;
+        row.classList.remove('drag');
+      };
+      row.ondragover = (e) => {
+        if (dragged !== null) {
+          e.preventDefault();
+          row.classList.add('drop');
+        }
+      };
+      row.ondragleave = () => row.classList.remove('drop');
+      row.ondrop = (e) => {
+        e.preventDefault();
+        row.classList.remove('drop');
+        if (dragged !== null && dragged !== i) move(dragged, dragged < i ? i - 1 : i);
+      };
+      body.append(el('div', 'ti', t.title));
+      if (t.decision) body.append(el('div', 'de', 'القرار: ' + t.decision));
       if (t.skipped) body.append(el('span', 'rg-tag wait', 'مؤجل'));
-      if (t.files.length) { const f = el('div', 'fi'); t.files.forEach(x => { const a = el('a', '', '📎 ' + x.label); a.href = `/council/${C.data.id}/file/${x.id}`; a.target = '_blank'; a.rel = 'noopener'; f.append(a); }); body.append(f); }
-      const tool = (icon, label, fn) => { const b = el('button', 'bi ' + icon); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.onclick = fn; tools.append(b); };
-      tool('bi-chevron-up', 'تقديم', () => move(i, i - 1)); tool('bi-chevron-down', 'تأخير', () => move(i, i + 1));
-      tool(t.skipped ? 'bi-arrow-counterclockwise' : 'bi-skip-forward', t.skipped ? 'إلغاء التأجيل' : 'تأجيل', () => topicAction({ action: 'skip', id: t.id, skipped: !t.skipped }));
+      if (t.files.length) {
+        const f = el('div', 'fi');
+        t.files.forEach((x) => {
+          const a = el('a', '', '📎 ' + x.label);
+          a.href = `/council/${C.data.id}/file/${x.id}`;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          f.append(a);
+        });
+        body.append(f);
+      }
+      const tool = (icon, label, fn) => {
+        const b = el('button', 'bi ' + icon);
+        b.type = 'button';
+        b.title = label;
+        b.setAttribute('aria-label', label);
+        b.onclick = fn;
+        tools.append(b);
+      };
+      tool('bi-chevron-up', 'تقديم', () => move(i, i - 1));
+      tool('bi-chevron-down', 'تأخير', () => move(i, i + 1));
+      tool(t.skipped ? 'bi-arrow-counterclockwise' : 'bi-skip-forward', t.skipped ? 'إلغاء التأجيل' : 'تأجيل', () =>
+        topicAction({ action: 'skip', id: t.id, skipped: !t.skipped }),
+      );
       tool('bi-pencil', 'تعديل', () => editTopic(t));
-      tool('bi-trash', 'حذف', () => confirm('حذف هذا الموضوع ومرفقاته المرفوعة نهائياً؟') && topicAction({ action: 'delete', id: t.id }));
-      row.append(grip, el('span', 'no', t.n ? `(${t.n})` : '—'), body, tools); box.append(row);
+      tool(
+        'bi-trash',
+        'حذف',
+        () => confirm('حذف هذا الموضوع ومرفقاته المرفوعة نهائياً؟') && topicAction({ action: 'delete', id: t.id }),
+      );
+      row.append(grip, el('span', 'no', t.n ? `(${t.n})` : '—'), body, tools);
+      box.append(row);
     });
   }
 
   // ── One topic, with its attachments ──
-  let editing = null, staged = [], saving = false;
+  let editing = null,
+    staged = [],
+    saving = false;
   function drawAttached() {
-    const rows = [...(editing?.files || []).map(f => [f.label, async () => { if (!confirm('إزالة هذا المرفق من الموضوع؟')) return; try { updateTopic((await api('files/' + f.id, { action: 'delete' })).topic); } catch (e) { $('tdError').textContent = e.message; } }]),
-      ...staged.map(s => [s.label + ' (يُضاف عند الحفظ)', () => { staged = staged.filter(x => x !== s); drawAttached(); if (!$('docPicker').hidden) findDocuments(); }])];
-    $('attached').replaceChildren(...rows.map(([label, remove]) => { const r = el('div', 'at-row'), b = el('button', 'btn btn-sm btn-link text-danger p-0', 'إزالة'); b.type = 'button'; b.onclick = remove; r.append(el('span', '', '📎 ' + label), b); return r; }));
+    const rows = [
+      ...(editing?.files || []).map((f) => [
+        f.label,
+        async () => {
+          if (!confirm('إزالة هذا المرفق من الموضوع؟')) return;
+          try {
+            updateTopic((await api('files/' + f.id, { action: 'delete' })).topic);
+          } catch (e) {
+            $('tdError').textContent = e.message;
+          }
+        },
+      ]),
+      ...staged.map((s) => [
+        s.label + ' (يُضاف عند الحفظ)',
+        () => {
+          staged = staged.filter((x) => x !== s);
+          drawAttached();
+          if (!$('docPicker').hidden) findDocuments();
+        },
+      ]),
+    ];
+    $('attached').replaceChildren(
+      ...rows.map(([label, remove]) => {
+        const r = el('div', 'at-row'),
+          b = el('button', 'btn btn-sm btn-link text-danger p-0', 'إزالة');
+        b.type = 'button';
+        b.onclick = remove;
+        r.append(el('span', '', '📎 ' + label), b);
+        return r;
+      }),
+    );
   }
-  function updateTopic(t) { topics = topics.map(x => x.id === t.id ? t : x); if (editing) editing = t; drawTopics(); drawAttached(); }
+  function updateTopic(t) {
+    topics = topics.map((x) => (x.id === t.id ? t : x));
+    if (editing) editing = t;
+    drawTopics();
+    drawAttached();
+  }
   function editTopic(t) {
-    editing = t; staged = [];
+    editing = t;
+    staged = [];
     $('tdTitle').textContent = t ? `تعديل الموضوع ${t.n ? `(${t.n})` : ''}` : 'إضافة موضوع';
-    $('tSection').value = t ? t.section : topics.at(-1)?.section ?? 'الموضوعات العامة';
-    $('tTitle').value = t?.title || ''; $('tDecision').value = t?.decision || ''; $('docSearchBox').value = ''; $('docPeriod').value = 'month'; $('docPicker').hidden = true; $('tdError').textContent = '';
-    drawAttached(); $('topicDialog').showModal(); $('tTitle').focus();
+    $('tSection').value = t ? t.section : (topics.at(-1)?.section ?? 'الموضوعات العامة');
+    $('tTitle').value = t?.title || '';
+    $('tDecision').value = t?.decision || '';
+    $('docSearchBox').value = '';
+    $('docPeriod').value = 'month';
+    $('docPicker').hidden = true;
+    $('tdError').textContent = '';
+    drawAttached();
+    $('topicDialog').showModal();
+    $('tTitle').focus();
   }
-  $('addTopic').onclick = () => editTopic(null); $('tdCancel').onclick = () => $('topicDialog').close();
-  $('topicDialog').addEventListener('cancel', e => { if (saving) e.preventDefault(); });
-  $('topicForm').onsubmit = async e => {
-    e.preventDefault(); if (saving) return; saving = true; $('tdSave').disabled = true; const done = Loading.start($('tdSave')); $('tdError').textContent = '';
+  $('addTopic').onclick = () => editTopic(null);
+  $('tdCancel').onclick = () => $('topicDialog').close();
+  $('topicDialog').addEventListener('cancel', (e) => {
+    if (saving) e.preventDefault();
+  });
+  $('topicForm').onsubmit = async (e) => {
+    e.preventDefault();
+    if (saving) return;
+    saving = true;
+    $('tdSave').disabled = true;
+    const done = Loading.start($('tdSave'));
+    $('tdError').textContent = '';
     try {
-      const out = await api('topics', { action: editing ? 'edit' : 'add', id: editing?.id, title: $('tTitle').value, decision: $('tDecision').value, section: $('tSection').value });
-      topics = out.topics; editing = topics.find(t => t.id === (editing?.id || out.id)); drawTopics();
-      while (staged.length) {                    // one by one: a refused file leaves the others saved
-        const s = staged[0], form = new FormData(); form.set('topic', editing.id);
-        if (s.document) form.set('document', s.document); else form.set('file', s.file);
-        const done = await api('files', form); staged.shift(); updateTopic(done.topic); if (done.warning) say(done.warning, true);
+      const out = await api('topics', {
+        action: editing ? 'edit' : 'add',
+        id: editing?.id,
+        title: $('tTitle').value,
+        decision: $('tDecision').value,
+        section: $('tSection').value,
+      });
+      topics = out.topics;
+      editing = topics.find((t) => t.id === (editing?.id || out.id));
+      drawTopics();
+      while (staged.length) {
+        // one by one: a refused file leaves the others saved
+        const s = staged[0],
+          form = new FormData();
+        form.set('topic', editing.id);
+        if (s.document) form.set('document', s.document);
+        else form.set('file', s.file);
+        const done = await api('files', form);
+        staged.shift();
+        updateTopic(done.topic);
+        if (done.warning) say(done.warning, true);
       }
-      $('topicDialog').close(); say('حُفظ');
-    } catch (err) { $('tdError').textContent = err.message; drawAttached(); }
-    saving = false; $('tdSave').disabled = false; done();
+      $('topicDialog').close();
+      say('حُفظ');
+    } catch (err) {
+      $('tdError').textContent = err.message;
+      drawAttached();
+    }
+    saving = false;
+    $('tdSave').disabled = false;
+    done();
   };
-  $('attachFile').onchange = e => {
+  $('attachFile').onchange = (e) => {
     $('tdError').textContent = '';
     for (const f of e.target.files) {
-      if (f.size > C.maxFile) $('tdError').textContent = `«${f.name}» أكبر من ${Math.floor(C.maxFile / 1e6)} ميجابايت. صغّر الملف ثم ارفعه.`;
+      if (f.size > C.maxFile)
+        $('tdError').textContent = `«${f.name}» أكبر من ${Math.floor(C.maxFile / 1e6)} ميجابايت. صغّر الملف ثم ارفعه.`;
       else staged.push({ file: f, label: f.name });
     }
-    e.target.value = ''; drawAttached();
+    e.target.value = '';
+    drawAttached();
   };
-  let timer, asked = 0;
+  let timer,
+    asked = 0;
   async function findDocuments() {
-    const mine = ++asked, box = $('found');
-    if ($('docPicker').hidden) { $('docPicker').hidden = false; box.replaceChildren(Loading.note('جارٍ البحث…')); }
+    const mine = ++asked,
+      box = $('found');
+    if ($('docPicker').hidden) {
+      $('docPicker').hidden = false;
+      box.replaceChildren(Loading.note('جارٍ البحث…'));
+    }
     const done = Loading.start(null);
     try {
-      await saveDetails.now();                        // the list follows the meeting's date
-      const r = await fetch(`/api/council/${C.data.id}/documents?` + new URLSearchParams({ q: $('docSearchBox').value, period: $('docPeriod').value, sort: $('docSort').value }));
+      await saveDetails.now(); // the list follows the meeting's date
+      const r = await fetch(
+        `/api/council/${C.data.id}/documents?` +
+          new URLSearchParams({ q: $('docSearchBox').value, period: $('docPeriod').value, sort: $('docSort').value }),
+      );
       if (!r.ok) throw new Error();
-      const d = await r.json(); if (mine !== asked) return;
-      $('docPeriod').replaceChildren(...d.periods.map(p => new Option(p.label, p.key, false, p.key === d.period)));
-      const rows = d.documents.map(x => {
-        const b = el('button'), on = () => staged.some(s => s.document === x.id), mark = () => { b.classList.toggle('on', on()); b.setAttribute('aria-pressed', on()); };
-        b.type = 'button'; b.append(el('span', 'rg-code', x.code), el('span', 't', x.title), el('time', '', x.day)); mark();
-        b.onclick = () => { staged = on() ? staged.filter(s => s.document !== x.id) : [...staged, { document: x.id, label: x.title }]; mark(); drawAttached(); };
+      const d = await r.json();
+      if (mine !== asked) return;
+      $('docPeriod').replaceChildren(...d.periods.map((p) => new Option(p.label, p.key, false, p.key === d.period)));
+      const rows = d.documents.map((x) => {
+        const b = el('button'),
+          on = () => staged.some((s) => s.document === x.id),
+          mark = () => {
+            b.classList.toggle('on', on());
+            b.setAttribute('aria-pressed', on());
+          };
+        b.type = 'button';
+        b.append(el('span', 'rg-code', x.code), el('span', 't', x.title), el('time', '', x.day));
+        mark();
+        b.onclick = () => {
+          staged = on() ? staged.filter((s) => s.document !== x.id) : [...staged, { document: x.id, label: x.title }];
+          mark();
+          drawAttached();
+        };
         return b;
       });
-      if (!rows.length) rows.push(el('p', 'hint p-2 m-0', $('docSearchBox').value ? 'لا توجد مستندات مطابقة في هذه الفترة.' : 'لا توجد مستندات في هذه الفترة. اختر فترة أخرى من القائمة.'));
-      if (d.total > d.documents.length) rows.push(el('p', 'hint p-2 m-0', `تظهر ${d.documents.length} من ${d.total}. اكتب كلمة في البحث لتضييق القائمة.`));
+      if (!rows.length)
+        rows.push(
+          el(
+            'p',
+            'hint p-2 m-0',
+            $('docSearchBox').value
+              ? 'لا توجد مستندات مطابقة في هذه الفترة.'
+              : 'لا توجد مستندات في هذه الفترة. اختر فترة أخرى من القائمة.',
+          ),
+        );
+      if (d.total > d.documents.length)
+        rows.push(
+          el('p', 'hint p-2 m-0', `تظهر ${d.documents.length} من ${d.total}. اكتب كلمة في البحث لتضييق القائمة.`),
+        );
       box.replaceChildren(...rows);
-    } catch { if (mine === asked) box.replaceChildren(el('p', 'hint p-2 m-0', 'تعذر تحميل المستندات. حاول مرة أخرى.')); }
-    finally { done(); }
+    } catch {
+      if (mine === asked) box.replaceChildren(el('p', 'hint p-2 m-0', 'تعذر تحميل المستندات. حاول مرة أخرى.'));
+    } finally {
+      done();
+    }
   }
-  $('docSearchBox').onfocus = $('docSearchBox').onclick = () => { if ($('docPicker').hidden) findDocuments(); }; $('docSearchBox').oninput = () => { clearTimeout(timer); timer = setTimeout(findDocuments, 250); };
+  $('docSearchBox').onfocus = $('docSearchBox').onclick = () => {
+    if ($('docPicker').hidden) findDocuments();
+  };
+  $('docSearchBox').oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(findDocuments, 250);
+  };
   $('docPeriod').onchange = $('docSort').onchange = findDocuments;
-  $('docSearchBox').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
+  $('docSearchBox').onkeydown = (e) => {
+    if (e.key === 'Enter') e.preventDefault();
+  };
 
   // ── Paste and import ──
   let onPaste;
-  function askText(title, hint, fn) { $('pdTitle').textContent = title; $('pdHint').textContent = hint; $('pasteText').value = ''; $('pdError').textContent = ''; onPaste = fn; $('pasteDialog').showModal(); }
-  $('pasteForm').onsubmit = async e => { e.preventDefault(); try { await onPaste($('pasteText').value); $('pasteDialog').close(); say('حُفظ'); } catch (err) { $('pdError').textContent = err.message; } };
-  $('pasteTopics').onclick = () => askText('لصق عدة موضوعات', 'كل سطر موضوع. ابدأ السطر بعلامة # لاسم اللجنة، واكتب القرار بعد => إن وجد.', async text => { topics = (await api('topics', { action: 'lines', text })).topics; drawTopics(); });
-  $('importFile').onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  function askText(title, hint, fn) {
+    $('pdTitle').textContent = title;
+    $('pdHint').textContent = hint;
+    $('pasteText').value = '';
+    $('pdError').textContent = '';
+    onPaste = fn;
+    $('pasteDialog').showModal();
+  }
+  $('pasteForm').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await onPaste($('pasteText').value);
+      $('pasteDialog').close();
+      say('حُفظ');
+    } catch (err) {
+      $('pdError').textContent = err.message;
+    }
+  };
+  $('pasteTopics').onclick = () =>
+    askText(
+      'لصق عدة موضوعات',
+      'كل سطر موضوع. ابدأ السطر بعلامة # لاسم اللجنة، واكتب القرار بعد => إن وجد.',
+      async (text) => {
+        topics = (await api('topics', { action: 'lines', text })).topics;
+        drawTopics();
+      },
+    );
+  $('importFile').onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
     if (f.size > C.maxFile) return say('الملف أكبر من المسموح.', true);
     if (topics.length && !confirm('ستُضاف موضوعات الملف بعد الموضوعات الحالية. متابعة؟')) return;
-    const form = new FormData(); form.set('file', f); say('جارٍ قراءة الملف…');
-    try { const out = await api('import', form); topics = out.topics; members = out.members; drawTopics(); drawMembers(); say(`أُضيف ${out.added} موضوعاً${out.people ? ` و${out.people} عضواً` : ''}. راجعها قبل العرض.`); } catch (err) { say(err.message, true); }
+    const form = new FormData();
+    form.set('file', f);
+    say('جارٍ قراءة الملف…');
+    try {
+      const out = await api('import', form);
+      topics = out.topics;
+      members = out.members;
+      drawTopics();
+      drawMembers();
+      say(`أُضيف ${out.added} موضوعاً${out.people ? ` و${out.people} عضواً` : ''}. راجعها قبل العرض.`);
+    } catch (err) {
+      say(err.message, true);
+    }
   };
 
   // ── Details, members, signatures: saved a moment after typing stops ──
-  const later = fn => { let t; const run = () => { clearTimeout(t); t = null; return fn(); }; const f = () => { clearTimeout(t); t = setTimeout(run, 700); }; f.now = () => t ? run() : null; f.waiting = () => !!t; return f; };
+  const later = (fn) => {
+    let t;
+    const run = () => {
+      clearTimeout(t);
+      t = null;
+      return fn();
+    };
+    const f = () => {
+      clearTimeout(t);
+      t = setTimeout(run, 700);
+    };
+    f.now = () => (t ? run() : null);
+    f.waiting = () => !!t;
+    return f;
+  };
   const form = $('details').elements;
-  for (const k of ['council_name', 'number', 'academic_year', 'date', 'time', 'opening', 'dean', 'chair']) form[k].value = C.data[k];
-  form.opening.placeholder = C.autoOpening; $('withSkipped').checked = C.data.with_skipped; $('showVotes').checked = C.data.show_votes;
+  for (const k of ['council_name', 'number', 'academic_year', 'date', 'time', 'opening', 'dean', 'chair'])
+    form[k].value = C.data[k];
+  form.opening.placeholder = C.autoOpening;
+  $('withSkipped').checked = C.data.with_skipped;
+  $('showVotes').checked = C.data.show_votes;
   const saveDetails = later(async () => {
     const body = { signers, with_skipped: $('withSkipped').checked, show_votes: $('showVotes').checked };
-    for (const k of ['council_name', 'number', 'academic_year', 'date', 'time', 'opening', 'dean', 'chair']) body[k] = form[k].value;
-    try { const out = await api('details', body, true); form.opening.placeholder = out.auto_opening; topics = out.topics; drawTopics(); $('headNo').textContent = body.number; say('حُفظ'); } catch (e) { say(e.message, true); }
+    for (const k of ['council_name', 'number', 'academic_year', 'date', 'time', 'opening', 'dean', 'chair'])
+      body[k] = form[k].value;
+    try {
+      const out = await api('details', body, true);
+      form.opening.placeholder = out.auto_opening;
+      topics = out.topics;
+      drawTopics();
+      $('headNo').textContent = body.number;
+      say('حُفظ');
+    } catch (e) {
+      say(e.message, true);
+    }
   });
-  $('details').oninput = saveDetails; $('details').onsubmit = e => e.preventDefault();
-  let again = false, sending = false;
+  $('details').oninput = saveDetails;
+  $('details').onsubmit = (e) => e.preventDefault();
+  let again = false,
+    sending = false;
   const saveMembers = later(async () => {
-    if (sending) { again = true; return; }       // new rows get their ids from the first answer
+    if (sending) {
+      again = true;
+      return;
+    } // new rows get their ids from the first answer
     sending = true;
     const sent = members.slice();
-    try { const out = await api('members', { members: sent }, true), kept = sent.filter(p => p.name.trim()); out.members.forEach((p, i) => { kept[i].id = p.id; }); say('حُفظ'); } catch (e) { say(e.message, true); }
-    sending = false; if (again) { again = false; saveMembers(); }
+    try {
+      const out = await api('members', { members: sent }, true),
+        kept = sent.filter((p) => p.name.trim());
+      out.members.forEach((p, i) => {
+        kept[i].id = p.id;
+      });
+      say('حُفظ');
+    } catch (e) {
+      say(e.message, true);
+    }
+    sending = false;
+    if (again) {
+      again = false;
+      saveMembers();
+    }
   });
   function drawMembers() {
-    $('members').replaceChildren(...members.map((p, i) => {
-      const row = el('div', 'mb-row'), name = el('input', 'form-control'), role = el('input', 'form-control'), vote = el('label'), box = el('input'), del = el('button', 'btn btn-sm btn-outline-danger bi bi-x-lg');
-      name.value = p.name; name.placeholder = 'الاسم'; name.setAttribute('aria-label', 'اسم العضو'); name.oninput = () => { p.name = name.value; saveMembers(); };
-      role.value = p.role; role.setAttribute('aria-label', 'الصفة'); role.oninput = () => { p.role = role.value; saveMembers(); };
-      box.type = 'checkbox'; box.checked = p.can_vote; box.onchange = () => { p.can_vote = box.checked; saveMembers(); }; vote.append(box, ' له صوت');
-      del.type = 'button'; del.setAttribute('aria-label', 'حذف العضو'); del.onclick = () => { members.splice(i, 1); drawMembers(); saveMembers(); };
-      row.append(el('span', '', i + 1), name, role, vote, del); return row;
-    }));
+    $('members').replaceChildren(
+      ...members.map((p, i) => {
+        const row = el('div', 'mb-row'),
+          name = el('input', 'form-control'),
+          role = el('input', 'form-control'),
+          vote = el('label'),
+          box = el('input'),
+          del = el('button', 'btn btn-sm btn-outline-danger bi bi-x-lg');
+        name.value = p.name;
+        name.placeholder = 'الاسم';
+        name.setAttribute('aria-label', 'اسم العضو');
+        name.oninput = () => {
+          p.name = name.value;
+          saveMembers();
+        };
+        role.value = p.role;
+        role.setAttribute('aria-label', 'الصفة');
+        role.oninput = () => {
+          p.role = role.value;
+          saveMembers();
+        };
+        box.type = 'checkbox';
+        box.checked = p.can_vote;
+        box.onchange = () => {
+          p.can_vote = box.checked;
+          saveMembers();
+        };
+        vote.append(box, ' له صوت');
+        del.type = 'button';
+        del.setAttribute('aria-label', 'حذف العضو');
+        del.onclick = () => {
+          members.splice(i, 1);
+          drawMembers();
+          saveMembers();
+        };
+        row.append(el('span', '', i + 1), name, role, vote, del);
+        return row;
+      }),
+    );
   }
-  const addMember = name => members.push({ id: null, name, role: 'عضواً', can_vote: true, attendance: '' });
-  $('addMember').onclick = () => { addMember(''); drawMembers(); $('members').lastElementChild.querySelector('input').focus(); };
-  $('pasteMembers').onclick = () => askText('لصق قائمة أسماء', 'كل سطر اسم.', async text => { text.split('\n').map(l => l.replace(/^\s*\d+\s*[-.)]?\s*/, '').trim()).filter(Boolean).forEach(addMember); drawMembers(); saveMembers(); });
+  const addMember = (name) => members.push({ id: null, name, role: 'عضواً', can_vote: true, attendance: '' });
+  $('addMember').onclick = () => {
+    addMember('');
+    drawMembers();
+    $('members').lastElementChild.querySelector('input').focus();
+  };
+  $('pasteMembers').onclick = () =>
+    askText('لصق قائمة أسماء', 'كل سطر اسم.', async (text) => {
+      text
+        .split('\n')
+        .map((l) => l.replace(/^\s*\d+\s*[-.)]?\s*/, '').trim())
+        .filter(Boolean)
+        .forEach(addMember);
+      drawMembers();
+      saveMembers();
+    });
   function drawSigners() {
-    $('signers').replaceChildren(...signers.map((s, i) => {
-      const row = el('div', 'd-flex gap-2 mt-2'), del = el('button', 'btn btn-sm btn-outline-danger bi bi-x-lg');
-      for (const [k, label] of [['title', 'الصفة'], ['name', 'الاسم']]) { const x = el('input', 'form-control'); x.value = s[k]; x.placeholder = label; x.setAttribute('aria-label', label); x.oninput = () => { s[k] = x.value; saveDetails(); }; row.append(x); }
-      del.type = 'button'; del.setAttribute('aria-label', 'حذف التوقيع'); del.onclick = () => { signers.splice(i, 1); drawSigners(); saveDetails(); }; row.append(del); return row;
-    }));
+    $('signers').replaceChildren(
+      ...signers.map((s, i) => {
+        const card = el('div', 'sg-card'),
+          head = el('div', 'sg-card-head'),
+          name = el('input', 'form-control form-control-sm'),
+          del = el('button', 'btn btn-sm btn-outline-danger bi bi-x-lg');
+        head.append(`التوقيع ${i + 1}`, del);
+        name.value = s.name;
+        name.placeholder = 'الاسم';
+        name.setAttribute('aria-label', 'الاسم');
+        name.oninput = () => {
+          s.name = name.value;
+          if (s.place) s.place[2] = 0; // measured again on the page
+          saveDetails();
+        };
+        del.type = 'button';
+        del.setAttribute('aria-label', 'حذف التوقيع');
+        del.onclick = () => {
+          signers.splice(i, 1);
+          drawSigners();
+          saveDetails();
+        };
+        const titles = Signatures.titles(s.title, (text) => {
+          s.title = text;
+          if (s.place) s.place[2] = 0;
+          saveDetails();
+        });
+        card.append(head, titles, name);
+        return card;
+      }),
+    );
     $('addSignerRow').disabled = signers.length >= 5;
+    $('resetPlaces').hidden = !signers.some((s) => s.place);
   }
-  $('addSignerRow').onclick = () => { signers.push({ title: '', name: '' }); drawSigners(); };
+  $('resetPlaces').onclick = () => {
+    signers.forEach((s) => delete s.place);
+    drawSigners();
+    saveDetails();
+  };
+  $('addSignerRow').onclick = () => {
+    signers.push({ title: '', name: '' });
+    drawSigners();
+  };
 
   // ── Minutes ──
   let drawing = 0;
   async function drawMinutes() {
-    const mine = ++drawing; $('pagesNote').replaceChildren(Loading.note('جارٍ تجهيز المعاينة…')); $('pages').classList.add('is-updating');
+    const mine = ++drawing;
+    $('pagesNote').replaceChildren(Loading.note('جارٍ تجهيز المعاينة…'));
+    $('pages').classList.add('is-updating');
     try {
-      await saveDetails.now(); await saveMembers.now();
-      const r = await fetch(C.minutes, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status);
-      const box = el('div'); await renderDocxPages(await r.blob(), box);
+      await saveDetails.now();
+      await saveMembers.now();
+      const r = await fetch(C.minutes + '?mark=1', { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const box = el('div');
+      await renderDocxPages(await r.blob(), box);
       if (mine !== drawing) return;
-      $('pages').replaceChildren(...box.childNodes); $('pages').style.zoom = Math.min(1, ($('pages').parentElement.clientWidth - 28) / 794); $('pagesNote').textContent = '';
-    } catch (e) { console.warn('[minutes]', e); if (mine === drawing) $('pagesNote').textContent = 'تعذر عرض المعاينة. يمكنك تحميل ملف Word.'; }
+      $('pages').replaceChildren(...box.childNodes);
+      $('pages').style.zoom = Math.min(1, ($('pages').parentElement.clientWidth - 28) / 794);
+      Signatures.drag($('pages'), (places) => {
+        const filled = signers.filter((s) => s.title.trim() || s.name.trim());
+        filled.forEach((s, i) => {
+          if (places[i]) s.place = places[i];
+        });
+        drawSigners();
+        saveDetails();
+        drawMinutes();
+      });
+      $('pagesNote').textContent = '';
+    } catch (e) {
+      console.warn('[minutes]', e);
+      if (mine === drawing) $('pagesNote').textContent = 'تعذر عرض المعاينة. يمكنك تحميل ملف Word.';
+    }
     if (mine === drawing) $('pages').classList.remove('is-updating');
   }
-  for (const id of ['withSkipped', 'showVotes']) $(id).onchange = () => { saveDetails(); drawMinutes(); };
-  $('wordMinutes').onclick = async e => {
-    e.preventDefault(); const done = Loading.start($('wordMinutes'));
+  for (const id of ['withSkipped', 'showVotes'])
+    $(id).onchange = () => {
+      saveDetails();
+      drawMinutes();
+    };
+  $('wordMinutes').onclick = async (e) => {
+    e.preventDefault();
+    const done = Loading.start($('wordMinutes'));
     try {
-      await saveDetails.now(); await saveMembers.now();
-      const r = await fetch(C.minutes, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status);
-      const a = el('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `محضر المجلس رقم ${form.number.value}.docx`; a.click();
+      await saveDetails.now();
+      await saveMembers.now();
+      const r = await fetch(C.minutes, { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const a = el('a');
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = `محضر المجلس رقم ${form.number.value}.docx`;
+      a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    } catch { say('تعذر تجهيز ملف Word. حاول مرة أخرى.', true); }
+    } catch {
+      say('تعذر تجهيز ملف Word. حاول مرة أخرى.', true);
+    }
     done();
   };
   $('printMinutes').onclick = () => printDocxPages($('pages'), `محضر المجلس رقم ${form.number.value}`);
-  $('issueForm').onsubmit = async e => { e.preventDefault(); e.submitter.disabled = true; Loading.leave(e.submitter); await saveDetails.now(); await saveMembers.now(); HTMLFormElement.prototype.submit.call(e.target); };
-  addEventListener('beforeunload', e => { if (pending || saveDetails.waiting() || saveMembers.waiting()) e.preventDefault(); });
+  $('issueForm').onsubmit = async (e) => {
+    e.preventDefault();
+    e.submitter.disabled = true;
+    Loading.leave(e.submitter);
+    await saveDetails.now();
+    await saveMembers.now();
+    HTMLFormElement.prototype.submit.call(e.target);
+  };
+  addEventListener('beforeunload', (e) => {
+    if (pending || saveDetails.waiting() || saveMembers.waiting()) e.preventDefault();
+  });
 
   // For council_invites.js: what was typed in the other tabs is saved before a message is written
-  window.councilEdit = { api, askText, saved: async () => { await saveDetails.now(); while (sending || saveMembers.waiting()) { await saveMembers.now(); await new Promise(ok => setTimeout(ok, 60)); } } };
-  drawTopics(); drawMembers(); drawSigners(); openTab(location.hash.slice(1) || (C.data.members.length || topics.length ? 'topics' : 'details'));
+  window.councilEdit = {
+    api,
+    askText,
+    saved: async () => {
+      await saveDetails.now();
+      while (sending || saveMembers.waiting()) {
+        await saveMembers.now();
+        await new Promise((ok) => setTimeout(ok, 60));
+      }
+    },
+  };
+  drawTopics();
+  drawMembers();
+  drawSigners();
+  openTab(location.hash.slice(1) || (C.data.members.length || topics.length ? 'topics' : 'details'));
 })();

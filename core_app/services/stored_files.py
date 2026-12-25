@@ -3,14 +3,26 @@ services/stored_files.py
 Files uploaded by the users (incoming letters, council attachments): saved on this machine and on
 OneDrive, and fetched back from OneDrive when the server no longer has them (Vercel keeps nothing).
 """
+
 import os
 import re
 import uuid
 
 VIEWABLE = {"pdf", "docx", "jpg", "jpeg", "png"}
-MIME = {"pdf": "application/pdf", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
-        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
-_SIGNATURES = {"pdf": b"%PDF-", "docx": b"PK\x03\x04", "png": b"\x89PNG", "jpg": b"\xff\xd8\xff", "jpeg": b"\xff\xd8\xff"}
+MIME = {
+    "pdf": "application/pdf",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+_SIGNATURES = {
+    "pdf": b"%PDF-",
+    "docx": b"PK\x03\x04",
+    "png": b"\x89PNG",
+    "jpg": b"\xff\xd8\xff",
+    "jpeg": b"\xff\xd8\xff",
+}
 
 
 class FileError(ValueError):
@@ -42,8 +54,9 @@ def save_upload(upload, folder, prefix, office_code, month_year):
     warning = None
     if os.environ.get("ONEDRIVE_SHARE_URL"):
         from services.onedrive import upload_file_to_share
+
         if not upload_file_to_share(path, name, office_code=office_code):
-            if os.environ.get("VERCEL") == "1":      # nothing stays on the server: the file would be lost
+            if os.environ.get("VERCEL") == "1":  # nothing stays on the server: the file would be lost
                 raise FileError("تعذر حفظ الملف على OneDrive. حاول مرة أخرى.")
             warning = "حُفظ الملف على هذا الجهاز، لكن تعذر رفعه إلى OneDrive."
     return name, shown_name(upload.filename) or name, warning
@@ -56,7 +69,8 @@ def local_path(name, folder, office_code):
     path = os.path.join(folder, os.path.basename(name))
     if not os.path.exists(path) and os.environ.get("ONEDRIVE_SHARE_URL"):
         from services.onedrive import download_file_from_share
-        part = f"{path}.{uuid.uuid4().hex[:6]}.part"      # several people may open it at the same moment
+
+        part = f"{path}.{uuid.uuid4().hex[:6]}.part"  # several people may open it at the same moment
         if download_file_from_share(name, part, office_code=office_code):
             os.replace(part, path)
         elif os.path.exists(part):

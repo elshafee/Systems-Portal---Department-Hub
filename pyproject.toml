@@ -1,0 +1,18 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["_archive"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP"]
+ignore = [
+    "E402",  # app.py puts its own folder on the path before importing its modules
+    "E501",  # long Arabic sentences stay on one line; the formatter wraps the code
+    "B905",  # the lists that are zipped here always have equal lengths
+    "UP031", # %-formatting is clearer where the text itself contains braces
+    "E741",  # l stands for a line of text
+]
+
+[tool.ruff.lint.per-file-ignores]
+"core_app/app.py" = ["I001"]  # config loads the .env file, so it is imported first
+"tests/*" = ["E402", "I001"]  # the settings come before the imports

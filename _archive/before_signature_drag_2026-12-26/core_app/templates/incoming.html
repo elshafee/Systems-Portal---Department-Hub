@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Incoming Letters{% endblock %}
+{% block page_title %}Incoming Letters{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}">
+<div class="rg">
+  <div class="rg-head">
+    <div><h2>الوارد</h2><p class="lead-text">سجّل كل خطاب يصل إلى {{ CURRENT_OFFICE.name }}، وحدد المسؤول والموعد، ثم رد عليه من هنا.</p></div>
+    <button type="button" class="btn btn-navy" id="newIncoming"><i class="bi bi-plus-lg"></i> تسجيل وارد جديد</button>
+  </div>
+  <div class="rg-card">
+    {% if letters %}
+    <div class="d-flex gap-2 mb-3 flex-wrap">
+      <input type="search" class="form-control" id="inSearch" placeholder="ابحث بالجهة أو الموضوع أو الرقم" style="max-width:320px">
+      <select class="form-select" id="inStatus" style="max-width:190px" aria-label="الحالة">
+        <option value="">كل الحالات</option>
+        {% for k, v in status_names.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
+        <option value="late">متأخر</option>
+      </select>
+    </div>
+    <div class="rg-scroll"><table class="rg-table">
+      <thead><tr><th>الرقم</th><th>الاستلام</th><th>الجهة والموضوع</th><th>المسؤول</th><th>الموعد</th><th>الحالة</th><th></th></tr></thead>
+      <tbody>
+      {% for x in letters %}
+        <tr data-status="{{ x.status }}" data-late="{{ 1 if x.is_overdue else 0 }}" data-text="{{ x.full_code }} {{ x.sender }} {{ x.subject }} {{ x.sender_ref or '' }} {{ x.assigned_to or '' }}">
+          <td><span class="rg-code">{{ x.full_code }}</span></td>
+          <td style="white-space:nowrap">{{ x.received_date.strftime('%d/%m/%Y') }}</td>
+          <td style="min-width:240px"><strong>{{ x.subject }}</strong><div class="hint">{{ x.sender }}{% if x.sender_ref %} · رقم خطابهم: <bdi>{{ x.sender_ref }}</bdi>{% endif %}</div>
+            {% if replies.get(x.reply_doc_id) %}<div class="hint"><i class="bi bi-reply"></i> الرد: <a href="{{ url_for('download', doc_id=x.reply_doc_id) }}" class="rg-code">{{ replies[x.reply_doc_id].full_code }}</a></div>{% endif %}</td>
+          <td>{{ x.assigned_to or '—' }}</td>
+          <td style="white-space:nowrap">{% if x.due_date %}{{ x.due_date.strftime('%d/%m/%Y') }}{% else %}—{% endif %}</td>
+          <td><span class="rg-tag {{ 'bad' if x.is_overdue else 'ok' if x.status == 'done' else 'wait' if x.status == 'working' }}">{{ 'متأخر' if x.is_overdue else status_names[x.status] }}</span></td>
+          <td><div class="rg-actions">
+            {% if x.file_name %}<a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener" href="{{ url_for('incoming_file', letter_id=x.id) }}"><i class="bi bi-paperclip"></i> الملف</a>{% endif %}
+            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('incoming_reply', letter_id=x.id) }}"><i class="bi bi-reply"></i> رد</a>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-edit='{{ {"id": x.id, "code": x.full_code, "sender": x.sender, "subject": x.subject, "sender_ref": x.sender_ref or "", "received_date": x.received_date.isoformat(), "letter_date": x.letter_date.isoformat() if x.letter_date else "", "due_date": x.due_date.isoformat() if x.due_date else "", "assigned_to": x.assigned_to or "", "notes": x.notes or "", "status": x.status, "file_label": x.file_label or ""}|tojson|forceescape }}'>تعديل</button>
+            <form method="post" action="{{ url_for('incoming_delete', letter_id=x.id) }}" onsubmit="return confirm('نقل هذا الوارد إلى سلة المحذوفات؟')"><button class="btn btn-sm btn-outline-danger" aria-label="حذف"><i class="bi bi-trash"></i></button></form>
+          </div></td>
+        </tr>
+      {% endfor %}
+      </tbody></table></div>
+    <div class="rg-empty" id="inNone" hidden>لا توجد نتائج مطابقة.</div>
+    {% else %}
+    <div class="rg-empty"><i class="bi bi-inbox"></i>لم يُسجل أي وارد بعد. ابدأ بتسجيل أول خطاب يصلك.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block modals %}
+<dialog class="rg" id="inDialog" aria-labelledby="inTitle">
+  <form method="post" action="{{ url_for('incoming_save') }}" enctype="multipart/form-data" id="inForm">
+    <h2 id="inTitle" style="margin-bottom:14px">تسجيل وارد جديد</h2>
+    <input type="hidden" name="id">
+    <div class="rg-grid">
+      <div style="grid-column:1/-1"><label class="f" for="iSender">الجهة المرسلة</label><input class="form-control" id="iSender" name="sender" required></div>
+      <div style="grid-column:1/-1"><label class="f" for="iSubject">الموضوع</label><input class="form-control" id="iSubject" name="subject" required></div>
+      <div><label class="f" for="iRec">تاريخ الاستلام</label><input type="date" class="form-control" id="iRec" name="received_date" required></div>
+      <div><label class="f" for="iRef">رقم خطابهم</label><input class="form-control" id="iRef" name="sender_ref" maxlength="150"></div>
+      <div><label class="f" for="iDate">تاريخ خطابهم</label><input type="date" class="form-control" id="iDate" name="letter_date"></div>
+      <div><label class="f" for="iWho">المسؤول عن التنفيذ</label><input class="form-control" id="iWho" name="assigned_to" maxlength="200"></div>
+      <div><label class="f" for="iDue">آخر موعد</label><input type="date" class="form-control" id="iDue" name="due_date"></div>
+      <div><label class="f" for="iStatus">الحالة</label><select class="form-select" id="iStatus" name="status">{% for k, v in status_names.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div style="grid-column:1/-1"><label class="f" for="iFile">الملف (PDF أو Word أو صورة)</label><input type="file" class="form-control" id="iFile" name="file" accept=".pdf,.docx,.jpg,.jpeg,.png"><div class="hint" id="iFileNow"></div></div>
+      <div style="grid-column:1/-1"><label class="f" for="iNotes">ملاحظات</label><textarea class="form-control" id="iNotes" name="notes" rows="2"></textarea></div>
+    </div>
+    <div class="d-flex gap-2 mt-3"><button class="btn btn-navy">حفظ</button><button type="button" class="btn btn-light border" id="inCancel">إلغاء</button></div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const dlg = document.getElementById('inDialog'), form = document.getElementById('inForm');
+  const open = d => {
+    form.reset();
+    for (const k of ['id', 'sender', 'subject', 'sender_ref', 'received_date', 'letter_date', 'due_date', 'assigned_to', 'notes', 'status']) form.elements[k].value = d[k] ?? '';
+    document.getElementById('inTitle').textContent = d.id ? 'تعديل الوارد ' + d.code : 'تسجيل وارد جديد';
+    document.getElementById('iFileNow').textContent = d.file_label ? 'الملف الحالي: ' + d.file_label + '. اختر ملفاً فقط إذا أردت استبداله.' : '';
+    dlg.showModal();
+  };
+  document.getElementById('newIncoming').onclick = () => open({ received_date: {{ today|tojson }}, status: 'new' });
+  document.getElementById('inCancel').onclick = () => dlg.close();
+  document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => open(JSON.parse(b.dataset.edit)));
+  form.addEventListener('submit', () => { form.querySelector('.btn-navy').disabled = true; });
+  const q = document.getElementById('inSearch'), st = document.getElementById('inStatus');
+  if (!q) return;
+  const same = t => t.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  const show = () => {
+    let any = false;
+    document.querySelectorAll('.rg-table tbody tr').forEach(r => {
+      const ok = same(r.dataset.text).includes(same(q.value.trim())) && (!st.value || (st.value === 'late' ? r.dataset.late === '1' : r.dataset.status === st.value));
+      r.hidden = !ok; any = any || ok;
+    });
+    document.getElementById('inNone').hidden = any;
+  };
+  q.oninput = show; st.onchange = show;
+})();
+</script>
+{% endblock %}

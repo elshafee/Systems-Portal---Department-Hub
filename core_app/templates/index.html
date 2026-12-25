@@ -440,7 +440,7 @@
                                     <div class="form-text small">يظهر في التوقيع تحت اسم «المرسل» بنفس شكل توقيع المدير.</div>
                                 </div>
 
-                                {% set signers = [] %}{% set qr_on = false %}
+                                {% set signers = [] %}{% set main_signature = {} %}{% set qr_on = false %}
                                 {% include "_signers.html" %}
 
                                 <div class="mb-3 p-2 bg-light rounded border" id="table-align-group" style="text-align: right; border-color:#e2e8f0 !important;">
@@ -861,6 +861,7 @@
             const paper = document.getElementById('a4Preview');
             if (paper) paper.style.display = 'none';
             fitExactPreview();
+            Signatures.drag(inner, places => { window.signatureForm.savePlaces(places); scheduleExactPreview(150); });
             setExactPreviewState('محدّث (up to date)');
         } catch (e) {
             if (e.name === 'AbortError') return;
@@ -2003,7 +2004,7 @@
         });
         document.getElementById('richBodyEditor').innerHTML = PREFILL.body;
         syncEditorToHidden();
-        if (PREFILL.signers && PREFILL.signers.length) window.setExtraSigners(PREFILL.signers);
+        window.signatureForm.set(PREFILL.signers || [], PREFILL.main_signature || {});
         window.addEventListener('load', () => {
             if (!PREFILL.is_internal) return;
             ['is_internal', 'manager_is_sender'].forEach(id => {

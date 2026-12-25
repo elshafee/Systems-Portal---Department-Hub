@@ -1,0 +1,32 @@
+name: Supabase Keep-Alive Heartbeat
+
+on:
+  schedule:
+    # Run every 3 days at 06:00 UTC
+    - cron: '0 6 */3 * *'
+  workflow_dispatch: # Allows manual trigger from GitHub UI
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install sqlalchemy psycopg[binary] python-dotenv
+
+      - name: Run Keep-Alive Ping
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_URL_VICE_DEAN: ${{ secrets.SUPABASE_DB_URL_VICE_DEAN }}
+          SUPABASE_DB_URL_AIE: ${{ secrets.SUPABASE_DB_URL_AIE }}
+          SUPABASE_DB_URL_ESSIC: ${{ secrets.SUPABASE_DB_URL_ESSIC }}
+        run: |
+          python core_app/keep_alive.py

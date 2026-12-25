@@ -1,4 +1,5 @@
 """services/excel_register.py — the numbered letters (and the received ones) as an Excel file."""
+
 import io
 
 from openpyxl import Workbook
@@ -6,8 +7,20 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 STATUS = {"approved": "معتمد", "pending": "بانتظار الاعتماد", "rejected": "مرفوض"}
-KIND = {"direct": "خطاب", "letter": "خطاب", "request": "طلب", "reserved": "رقم محجوز", "scanned": "مستند ممسوح", "council": "محضر مجلس"}
-REPLY = {"not_sent": "لم يُرسل", "awaiting_response": "بانتظار الرد", "no_response_needed": "لا يحتاج رداً", "received": "تم الرد"}
+KIND = {
+    "direct": "خطاب",
+    "letter": "خطاب",
+    "request": "طلب",
+    "reserved": "رقم محجوز",
+    "scanned": "مستند ممسوح",
+    "council": "محضر مجلس",
+}
+REPLY = {
+    "not_sent": "لم يُرسل",
+    "awaiting_response": "بانتظار الرد",
+    "no_response_needed": "لا يحتاج رداً",
+    "received": "تم الرد",
+}
 INCOMING = {"new": "جديد", "working": "قيد التنفيذ", "done": "منتهٍ"}
 
 
@@ -26,7 +39,7 @@ def _sheet(ws, title, columns, rows):
             cell = ws.cell(r, c)
             cell.value = value
             if isinstance(value, str):
-                cell.data_type = "s"            # a subject starting with "=" is text, never a formula
+                cell.data_type = "s"  # a subject starting with "=" is text, never a formula
             elif value is not None and hasattr(value, "year"):
                 cell.number_format = "yyyy-mm-dd"
             cell.font, cell.border = Font(name="Times New Roman", size=12), line
@@ -41,17 +54,78 @@ def _day(value):
 
 def build(documents, incoming):
     wb = Workbook()
-    _sheet(wb.active, "الصادر", [("م", 6), ("الرقم", 26), ("التاريخ", 13), ("القسم", 10), ("النوع", 14), ("الموضوع", 45),
-                                 ("الراسل", 30), ("المرسل إليه", 30), ("الحالة", 16), ("تاريخ الإرسال", 14), ("الرد", 16),
-                                 ("موعد الرد", 13), ("أنشأه", 22)],
-           [[i, d.full_code, _day(d.created_at), d.office_code, KIND.get(d.doc_type, "ملف مرفوع"), d.subject or d.file_title or "",
-             d.sender or "", d.recipient or "", STATUS.get(d.status, d.status or ""), _day(d.sent_date) if d.sent_date else None,
-             REPLY.get(d.response_status, ""), d.response_deadline, d.username or ""] for i, d in enumerate(documents, 1)])
-    _sheet(wb.create_sheet(), "الوارد", [("م", 6), ("رقم الوارد", 26), ("تاريخ الاستلام", 14), ("القسم", 10), ("الجهة المرسلة", 32),
-                                         ("رقم خطابهم", 20), ("تاريخ خطابهم", 14), ("الموضوع", 45), ("المسؤول", 24), ("الموعد", 13),
-                                         ("الحالة", 14), ("ملاحظات", 35)],
-           [[i, x.full_code, x.received_date, x.office_code, x.sender, x.sender_ref or "", x.letter_date, x.subject,
-             x.assigned_to or "", x.due_date, INCOMING.get(x.status, x.status), x.notes or ""] for i, x in enumerate(incoming, 1)])
+    _sheet(
+        wb.active,
+        "الصادر",
+        [
+            ("م", 6),
+            ("الرقم", 26),
+            ("التاريخ", 13),
+            ("القسم", 10),
+            ("النوع", 14),
+            ("الموضوع", 45),
+            ("الراسل", 30),
+            ("المرسل إليه", 30),
+            ("الحالة", 16),
+            ("تاريخ الإرسال", 14),
+            ("الرد", 16),
+            ("موعد الرد", 13),
+            ("أنشأه", 22),
+        ],
+        [
+            [
+                i,
+                d.full_code,
+                _day(d.created_at),
+                d.office_code,
+                KIND.get(d.doc_type, "ملف مرفوع"),
+                d.subject or d.file_title or "",
+                d.sender or "",
+                d.recipient or "",
+                STATUS.get(d.status, d.status or ""),
+                _day(d.sent_date) if d.sent_date else None,
+                REPLY.get(d.response_status, ""),
+                d.response_deadline,
+                d.username or "",
+            ]
+            for i, d in enumerate(documents, 1)
+        ],
+    )
+    _sheet(
+        wb.create_sheet(),
+        "الوارد",
+        [
+            ("م", 6),
+            ("رقم الوارد", 26),
+            ("تاريخ الاستلام", 14),
+            ("القسم", 10),
+            ("الجهة المرسلة", 32),
+            ("رقم خطابهم", 20),
+            ("تاريخ خطابهم", 14),
+            ("الموضوع", 45),
+            ("المسؤول", 24),
+            ("الموعد", 13),
+            ("الحالة", 14),
+            ("ملاحظات", 35),
+        ],
+        [
+            [
+                i,
+                x.full_code,
+                x.received_date,
+                x.office_code,
+                x.sender,
+                x.sender_ref or "",
+                x.letter_date,
+                x.subject,
+                x.assigned_to or "",
+                x.due_date,
+                INCOMING.get(x.status, x.status),
+                x.notes or "",
+            ]
+            for i, x in enumerate(incoming, 1)
+        ],
+    )
     out = io.BytesIO()
     wb.save(out)
     out.seek(0)

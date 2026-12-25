@@ -4,7 +4,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{% block title %}{{ SYSTEM_OFFICE_CODE }} Document Numbering{% endblock %}</title>
+  <title>{% block title %}Diwan{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='brand/diwan-mark.svg') }}">
 
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -773,48 +774,7 @@
     @media (prefers-reduced-motion: reduce) { .content-area > * { animation: none !important; } }
 
     /* ── Splash Screen ── */
-    .splash-screen {
-      position: fixed;
-      inset: 0;
-      background: var(--brand-navy);
-      z-index: 9999;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: opacity 0.35s ease-out, visibility 0.35s ease-out;
-    }
 
-    .splash-screen.fade-out {
-      opacity: 0;
-      visibility: hidden;
-    }
-
-    .splash-content {
-      text-align: center;
-      color: #fff;
-      position: relative;
-    }
-
-    @keyframes spin {
-      100% {
-        transform: rotate(360deg);
-      }
-    }
-
-    .splash-content img { max-width: 80vw; height: auto; margin-bottom: 18px; }
-
-    .splash-content h2 {
-      font-size: 24px;
-      font-weight: 700;
-      margin: 0;
-      letter-spacing: 1px;
-    }
-
-    .splash-content p {
-      font-size: 14px;
-      color: rgba(255, 255, 255, 0.7);
-      margin-top: 8px;
-    }
   </style>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/ui.css') }}">
   <script>
@@ -825,20 +785,7 @@
 
 <body>
 
-  <!-- Splash Screen -->
-  <div id="splash-screen" class="splash-screen">
-    <div class="splash-content">
-      <img src="{{ url_for('static', filename='assets/essic_loader.svg') }}" alt="" width="320" height="187">
-      <h2>Document Numbering</h2>
-      <p>{{ CURRENT_OFFICE.name }}</p>
-      <span class="essic-by">Developed by <b>ESSIC</b></span>
-    </div>
-  </div>
-  <script>
-    if (sessionStorage.getItem('splashShown')) {
-      document.getElementById('splash-screen').style.display = 'none';
-    }
-  </script>
+  {% set splash_office = CURRENT_OFFICE.name %}{% include "_splash.html" %}
 
   <!-- AI Loading Overlay -->
   <div id="ai-overlay">
@@ -851,7 +798,8 @@
   <aside class="sidebar" id="sideMenu">
     <div class="sidebar-brand">
       <div style="background: var(--brand-accent); color: var(--brand-navy); font-weight: 800; font-size: 12px; padding: 4px 12px; border-radius: 4px; display: inline-block; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 1px;">{{ SYSTEM_OFFICE_CODE }}</div>
-      <h1>Document<br>Numbering</h1>
+      <img src="{{ url_for('static', filename='brand/diwan-mark.svg') }}" alt="" width="46" height="46" style="display:block;margin:0 auto 8px;border-radius:12px;box-shadow:0 0 0 1px rgba(255,255,255,.18);">
+      <h1 style="font-family:inherit;">Diwan <span lang="ar">ديوان</span></h1>
       <p>Horus University</p>
     </div>
     <nav class="sidebar-nav">
@@ -916,7 +864,7 @@
       {% endif %}
     </nav>
     <div class="sidebar-footer">
-      Version 1.0 &nbsp;·&nbsp; {{ SYSTEM_OFFICE_CODE }} &copy; A.Elshafee
+      Diwan &nbsp;·&nbsp; Designed by Ahmad Elshafee
     </div>
   </aside>
 
@@ -981,20 +929,6 @@
   {% block modals %}{% endblock %}
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script>
-    if (!sessionStorage.getItem('splashShown')) {
-      sessionStorage.setItem('splashShown', 'true');
-      document.addEventListener('DOMContentLoaded', () => {
-        setTimeout(() => {
-          const splash = document.getElementById('splash-screen');
-          if (splash) {
-            splash.classList.add('fade-out');
-            setTimeout(() => splash.style.display = 'none', 350);
-          }
-        }, Math.max(150, 1100 - performance.now()));
-      });
-    }
-  </script>
   <dialog class="goto" id="goto" aria-label="بحث سريع" data-documents="{{ url_for('documents') }}"><input type="text" role="combobox" aria-expanded="true" aria-controls="goto-list" aria-label="اكتب اسم الصفحة أو الجهة" placeholder="اكتب اسم الصفحة أو الجهة أو موضوع خطاب" autocomplete="off"><ul id="goto-list" role="listbox"></ul></dialog>
   <script src="{{ url_for('static', filename='js/ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/loading.js') }}"></script>

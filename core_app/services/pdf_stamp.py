@@ -4,6 +4,7 @@ services/pdf_stamp.py
 Prints a document number on a scanned PDF, at the place the user picked on screen.
 static/js/stamp.js draws the same box in the browser: keep box_metrics() and its JS twin in step.
 """
+
 import io
 import re
 
@@ -33,6 +34,7 @@ def label_text(full_code, office_code, style="full"):
 
 def clean_options(raw):
     """Validated stamp settings. x and y are 0..1 of the free space, so the box never leaves the page."""
+
     def number(key, default, low, high):
         try:
             value = float(raw.get(key, default))
@@ -57,7 +59,7 @@ def clean_options(raw):
 def box_metrics(text, size, page_w, page_h):
     """Font size, padding, width and height of the stamp on a page of this size (points)."""
     short = min(page_w, page_h)
-    if not 250 <= short <= 900:      # some scanners write pixels as points: keep the printed proportions
+    if not 250 <= short <= 900:  # some scanners write pixels as points: keep the printed proportions
         size = size * short / 595.28
     pad = size * 0.3
     width = stringWidth(text, FONT, size) + 2 * pad

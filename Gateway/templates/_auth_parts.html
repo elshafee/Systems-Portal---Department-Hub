@@ -1,0 +1,20 @@
+{# Pieces shared by the sign-in pages #}
+{% macro steps(now, second='رمز التحقق') %}
+<ol class="steps">
+  <li class="{{ 'now' if now == 1 else 'done' }}"{% if now == 1 %} aria-current="step"{% endif %}><b>{{ '1' if now == 1 else '✓' }}</b> البريد</li>
+  <li{% if now == 2 %} class="now" aria-current="step"{% endif %}><b>2</b> {{ second }}</li>
+</ol>
+{% endmacro %}
+
+{% macro code_field() %}
+<label for="code">الرمز المكوّن من 6 أرقام</label>
+<div class="code">
+  <input class="field" type="text" id="code" name="code" maxlength="6" inputmode="numeric" autocomplete="one-time-code" autofocus required>
+  <div class="boxes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+</div>
+{% endmacro %}
+
+{% macro trust(days) %}
+{% if days %}<label class="trust"><input type="checkbox" name="trust" value="1" checked>
+  <span><b>الوثوق بهذا الجهاز</b>يفتح النظام بدون رمز لمدة {{ days }} يوماً. ألغِ الاختيار على جهاز مشترك.</span></label>{% endif %}
+{% endmacro %}

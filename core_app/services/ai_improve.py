@@ -4,6 +4,7 @@ services/ai_improve.py
 the same number, so nothing can be added, dropped or moved. Each answer is compared with the original,
 and a paragraph whose numbers, dates, Latin names or titled names changed is marked for the user.
 """
+
 import re
 from collections import Counter
 
@@ -25,7 +26,9 @@ SYSTEM = """أنت مدقق لغوي لوثائق رسمية جامعية. ست�
 أعد الفقرات المرقمة فقط."""
 
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫", "01234567890123456789.")
-_NAME = re.compile(r"(?:\b[أا]?\.?\s?[دم]\.?\s?[دم]?\s?[./]|الدكتورة?|المهندسة?|الأستاذة?|السيدة?)\s*/?\s*((?:[\u0621-\u064A]+\s*){1,3})")
+_NAME = re.compile(
+    r"(?:\b[أا]?\.?\s?[دم]\.?\s?[دم]?\s?[./]|الدكتورة?|المهندسة?|الأستاذة?|السيدة?)\s*/?\s*((?:[\u0621-\u064A]+\s*){1,3})"
+)
 _NOT = re.compile(r"(?<![\u0621-\u064A])[وف]?(?:لا|لم|لن|ليس|ليست|غير|عدم|بدون|دون)(?![\u0621-\u064A])")
 
 
@@ -68,20 +71,31 @@ def compare(old, new):
 
 
 def improve(items, mode, user_email, private=False):
-    if not isinstance(items, list) or not 0 < len(items) <= MAX_ITEMS or not all(isinstance(t, str) and t.strip() for t in items) \
-            or sum(map(len, items)) > MAX_CHARS or mode not in MODES:
+    if (
+        not isinstance(items, list)
+        or not 0 < len(items) <= MAX_ITEMS
+        or not all(isinstance(t, str) and t.strip() for t in items)
+        or sum(map(len, items)) > MAX_CHARS
+        or mode not in MODES
+    ):
         return {"success": False, "error": "تعذر قراءة النص. حدّث الصفحة وحاول مرة أخرى."}
     items = [re.sub(r"\s+", " ", t.replace("⟦", "[").replace("⟧", "]")).strip() for t in items]
     message = f"المطلوب: {MODES[mode]}\n\n" + "\n".join(f"⟦{i}⟧ {t}" for i, t in enumerate(items, 1))
-    result = run_providers(SYSTEM, message, user_email, private=private, clean=False,
-                           max_tokens=min(6000, 1000 + estimate_tokens(message) * 2))
+    result = run_providers(
+        SYSTEM,
+        message,
+        user_email,
+        private=private,
+        clean=False,
+        max_tokens=min(6000, 1000 + estimate_tokens(message) * 2),
+    )
     if not result["success"]:
         return result
     found = {}
     for number, text in re.findall(r"⟦\s*(\d+)\s*⟧\s*(.*?)(?=⟦\s*\d+\s*⟧|\Z)", result["text"], re.S):
         text = re.sub(r"\s+", " ", text).strip()
         n = int(number)
-        found[n] = None if n in found else text       # the same number twice: neither can be trusted
+        found[n] = None if n in found else text  # the same number twice: neither can be trusted
     out = []
     for n, old in enumerate(items, 1):
         new = found.get(n)

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 240 140" role="img" aria-label="ESSIC">
+<style>
+.fly{animation:fly 3.6s cubic-bezier(.37,0,.63,1) infinite}
+.lean{animation:lean 3.6s ease-in-out infinite}
+.beam{animation:beam .5s ease-in-out infinite alternate}
+.r{animation:rotor .12s linear infinite alternate}
+.r ellipse{transform-box:fill-box;transform-origin:center;animation:spin .14s linear infinite alternate}
+.led{animation:led .9s steps(1) infinite}.g{animation-delay:-.45s}
+.h1{animation:h1 3.6s ease-in-out infinite}.h2{animation:h2 3.6s ease-in-out infinite}
+.w{fill:none;stroke:#8b98ad;stroke-opacity:.5;stroke-width:2;stroke-linejoin:round}
+.p{fill:none;stroke:#d9b44a;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:22 130;stroke-dashoffset:22;animation:run 1.8s linear infinite}
+.b2{animation-delay:-.6s}.b3{animation-delay:-1.2s}
+.l text{font:800 24px Arial,Helvetica,sans-serif;text-anchor:middle;fill:#fff}
+.l0{animation:l0 3.6s linear infinite}.l1{animation:l1 3.6s linear infinite}.l2{animation:l2 3.6s linear infinite}.l3{animation:l3 3.6s linear infinite}.l4{animation:l4 3.6s linear infinite}
+@keyframes l0{0.0%{fill:#fff}1.0%{fill:#fff}8.0%{fill:#ffd75e}17.0%{fill:#fff}85.0%{fill:#fff}92.0%{fill:#ffd75e}100%{fill:#fff}}@keyframes l1{0.0%{fill:#fff}10.8%{fill:#fff}17.8%{fill:#ffd75e}26.8%{fill:#fff}75.2%{fill:#fff}82.2%{fill:#ffd75e}91.2%{fill:#fff}100.0%{fill:#fff}}@keyframes l2{0.0%{fill:#fff}18.0%{fill:#fff}25.0%{fill:#ffd75e}34.0%{fill:#fff}68.0%{fill:#fff}75.0%{fill:#ffd75e}84.0%{fill:#fff}100.0%{fill:#fff}}@keyframes l3{0.0%{fill:#fff}24.5%{fill:#fff}31.5%{fill:#ffd75e}40.5%{fill:#fff}61.5%{fill:#fff}68.5%{fill:#ffd75e}77.5%{fill:#fff}100.0%{fill:#fff}}@keyframes l4{0.0%{fill:#fff}33.1%{fill:#fff}40.1%{fill:#ffd75e}49.1%{fill:#fff}52.9%{fill:#fff}59.9%{fill:#ffd75e}68.9%{fill:#fff}100.0%{fill:#fff}}
+@keyframes fly{0%,100%{transform:translate(72px,40px)}50%{transform:translate(168px,40px)}}
+@keyframes lean{0%,50%,100%{transform:rotate(0)}25%{transform:rotate(9deg)}75%{transform:rotate(-9deg)}}
+@keyframes beam{from{opacity:.38}to{opacity:.62}}
+@keyframes spin{from{transform:scaleX(1)}to{transform:scaleX(.35)}}
+@keyframes rotor{from{opacity:.95}to{opacity:.6}}
+@keyframes led{0%{opacity:1}50%{opacity:.15}}
+@keyframes h1{0%,100%{transform:translate(27px,58px) scale(.62) rotate(-4deg)}50%{transform:translate(31px,44px) scale(.62) rotate(5deg)}}
+@keyframes h2{0%,100%{transform:translate(209px,44px) scale(.62) rotate(5deg)}50%{transform:translate(213px,58px) scale(.62) rotate(-4deg)}}
+@keyframes run{to{stroke-dashoffset:-108}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.fly{transform:translate(120px,40px)}.h1{transform:translate(28px,52px) scale(.62)}.h2{transform:translate(212px,52px) scale(.62)}.beam{opacity:.45}}
+</style>
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd75e"/><stop offset="1" stop-color="#ffd75e" stop-opacity=".12"/></linearGradient><g id="d"><path d="M-17-3L-7 1M17-3L7 1" stroke="#c9a84a" stroke-width="2.6" stroke-linecap="round"/><path d="M-6 6L-9 11M6 6L9 11M-12 11H-6M6 11H12" stroke="#8b98ad" stroke-width="1.8" stroke-linecap="round" fill="none"/><rect x="-9" y="-3" width="18" height="10" rx="5" fill="#0f2744" stroke="#c9a84a" stroke-width="1.8"/><circle cy="3" r="2.4" fill="#ffd75e"/><path d="M-17-3V-7M17-3V-7" stroke="#8b98ad" stroke-width="2"/><g class="r"><ellipse cx="-17" cy="-8" rx="10" ry="1.7" fill="#8b98ad"/><ellipse cx="17" cy="-8" rx="10" ry="1.7" fill="#8b98ad"/></g><circle class="led" cx="-9" cy="1" r="1.4" fill="#ff6b5e"/><circle class="led g" cx="9" cy="1" r="1.4" fill="#4fd08a"/></g></defs>
+<g class="w"><path d="M58 98H40L28 90H9"/><path d="M58 112H40L28 122H9"/><path d="M182 98H200L212 90H231"/><path d="M182 112H200L212 122H231"/></g>
+<path class="p" pathLength="100" d="M58 98H40L28 90H9"/><path class="p b2" pathLength="100" d="M58 112H40L28 122H9"/><path class="p b2" pathLength="100" d="M182 98H200L212 90H231"/><path class="p b3" pathLength="100" d="M182 112H200L212 122H231"/>
+<g fill="#d9b44a"><circle cx="7" cy="90" r="3.6"/><circle cx="7" cy="122" r="3.6"/><circle cx="233" cy="90" r="3.6"/><circle cx="233" cy="122" r="3.6"/></g>
+<rect x="58" y="80" width="124" height="50" rx="11" fill="#0f2744" stroke="#c9a84a" stroke-width="3"/>
+<g class="l"><text class="l0" x="78" y="114">E</text><text class="l1" x="99" y="114">S</text><text class="l2" x="120" y="114">S</text><text class="l3" x="139" y="114">I</text><text class="l4" x="159" y="114">C</text></g>
+<g class="h1"><path d="M0 11V20" stroke="#8b98ad" stroke-width="1.8"/><path d="M-9 20H5L10 25V42H-9Z" fill="#fff" stroke="#c9a84a" stroke-width="2" stroke-linejoin="round"/><path d="M-5 28H5M-5 33H6M-5 38H3" stroke="#0f2744" stroke-width="1.8"/><use href="#d" xlink:href="#d"/></g>
+<g class="h2"><path d="M0 11V20" stroke="#8b98ad" stroke-width="1.8"/><path d="M-5 20V17M0 20V17M5 20V17M-5 40V43M0 40V43M5 40V43M-10 25H-13M-10 30H-13M-10 35H-13M10 25H13M10 30H13M10 35H13" stroke="#8b98ad" stroke-width="1.8"/><rect x="-10" y="20" width="20" height="20" rx="3" fill="#0f2744" stroke="#c9a84a" stroke-width="2"/><rect x="-4" y="26" width="8" height="8" rx="1.5" fill="#d9b44a"/><use href="#d" xlink:href="#d"/></g>
+<g class="fly"><path class="beam" d="M-3 8H3L17 88H-17Z" fill="url(#s)"/><g class="lean"><use href="#d" xlink:href="#d"/></g></g>
+</svg>

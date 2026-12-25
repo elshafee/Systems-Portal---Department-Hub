@@ -1,32 +1,68 @@
 """
-services/signatures.py
-More than one signature at the end of a letter, and the QR code that verifies it.
+The signatures at the end of a letter and the QR code that verifies it: several people, several positions
+for one person, and the place each was dragged to.
 Runs last, on a finished letter: the first signature is the one the template already printed.
 """
+
 import copy
 import io
+from zlib import crc32
 
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Pt
-from docx.table import Table
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
-MAX_SIGNERS = 5          # besides the first one
-SPACE_FOR_PEN = 680      # twentieths of a point above each signature, like the template's own
+MAX_SIGNERS = 5  # besides the first one
+SPACE_FOR_PEN = 680  # twentieths of a point above each signature, like the template's own
+
+
+MAX_TITLES = 6  # positions one person may sign with
+
+
+def clean_titles(raw):
+    """Positions of one signer, one per line."""
+    lines = (" ".join(line.split())[:200] for line in str(raw or "").splitlines())
+    return "\n".join([line for line in lines if line][:MAX_TITLES])
+
+
+def clean_place(raw):
+    """[centre from the left edge of the text, distance below the text, width] in points, or None."""
+    try:
+        x, y, w = (round(float(v), 1) for v in raw)
+    except (TypeError, ValueError):
+        return None
+    return [min(max(x, 0), 600), min(max(y, 0), 650), min(max(w, 0), 600)] if x == x and y == y and w == w else None
 
 
 def clean_signers(raw):
-    """[{title, name}] from a form or from the saved options; empty rows are dropped."""
+    """[{title, name, place?}] from a form or from the saved options; empty rows are dropped."""
     out = []
     for item in raw if isinstance(raw, list) else []:
         if isinstance(item, dict):
-            title, name = (" ".join(str(item.get(k) or "").split())[:200] for k in ("title", "name"))
+            title, name = clean_titles(item.get("title")), " ".join(str(item.get("name") or "").split())[:200]
             if title or name:
-                out.append({"title": title, "name": name})
+                place = clean_place(item.get("place"))
+                out.append({"title": title, "name": name, **({"place": place} if place else {})})
     return out[:MAX_SIGNERS]
+
+
+def clean_main(raw):
+    """What the user added to the first signature, {titles?, place?, qr?}: more positions and where it was dragged to."""
+    raw = raw if isinstance(raw, dict) else {}
+    found = {
+        "titles": clean_titles(raw.get("titles")),
+        "place": clean_place(raw.get("place")),
+        "qr": clean_place(raw.get("qr")),
+    }
+    return {k: v for k, v in found.items() if v}
+
+
+def signer_lines(signer):
+    """The printed lines of one signature: every position, then the name."""
+    return [line for line in (*signer["title"].split("\n"), signer["name"]) if line]
 
 
 def _spacing(p, before, keep_next):
@@ -54,13 +90,16 @@ def _default_model():
     return parse_xml(
         f'<w:p {nsdecls("w")}><w:pPr><w:bidi/><w:jc w:val="center"/></w:pPr><w:r><w:rPr>'
         '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/>'
-        '<w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/></w:rPr><w:t></w:t></w:r></w:p>')
+        '<w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/></w:rPr><w:t></w:t></w:r></w:p>'
+    )
 
 
 def _cell(width, paragraphs):
-    tc = parse_xml(f'<w:tc {nsdecls("w")}><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>'
-                   '<w:tcMar><w:top w:w="80" w:type="dxa"/><w:left w:w="80" w:type="dxa"/>'
-                   '<w:bottom w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tcMar></w:tcPr></w:tc>')
+    tc = parse_xml(
+        f'<w:tc {nsdecls("w")}><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>'
+        '<w:tcMar><w:top w:w="80" w:type="dxa"/><w:left w:w="80" w:type="dxa"/>'
+        '<w:bottom w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tcMar></w:tcPr></w:tc>'
+    )
     for i, p in enumerate(paragraphs):
         _spacing(p, SPACE_FOR_PEN if i == 0 else 0, i < len(paragraphs) - 1)
         tc.append(p)
@@ -75,11 +114,12 @@ def signature_grid(width, blocks):
     tbl = parse_xml(
         f'<w:tbl {nsdecls("w")}><w:tblPr><w:bidiVisual/><w:tblW w:w="{half * 2}" w:type="dxa"/><w:jc w:val="center"/>'
         '<w:tblLayout w:type="fixed"/></w:tblPr>'
-        f'<w:tblGrid><w:gridCol w:w="{half}"/><w:gridCol w:w="{half}"/></w:tblGrid></w:tbl>')
+        f'<w:tblGrid><w:gridCol w:w="{half}"/><w:gridCol w:w="{half}"/></w:tblGrid></w:tbl>'
+    )
     for i in range(0, len(blocks), 2):
-        tr = parse_xml(f'<w:tr {nsdecls("w")}><w:trPr><w:cantSplit/></w:trPr></w:tr>')
+        tr = parse_xml(f"<w:tr {nsdecls('w')}><w:trPr><w:cantSplit/></w:trPr></w:tr>")
         second = blocks[i + 1] if i + 1 < len(blocks) else []
-        tr.append(_cell(half, second))           # first cell = right side
+        tr.append(_cell(half, second))  # first cell = right side
         tr.append(_cell(half, blocks[i]))
         tbl.append(tr)
     return tbl
@@ -88,6 +128,7 @@ def signature_grid(width, blocks):
 def _main_signature(doc):
     """(table, its signature paragraphs) printed by the template, or (None, [])."""
     from services.word_editor import _signature_tables
+
     for t in reversed(_signature_tables(doc)):
         for cell in t.rows[0].cells:
             lines = [p._p for p in cell.paragraphs if p.text.strip()]
@@ -96,29 +137,181 @@ def _main_signature(doc):
     return None, []
 
 
-def add_signers(doc, signers):
+# ── Signatures that were dragged to a place of their own ──────────────────────
+LINE_PT = 15.5  # height of one signature line
+PEN_PT = SPACE_FOR_PEN / 20
+
+
+def _rows_of(blocks, width):
+    """Blocks side by side share a row; one that would cover another moves to the next row."""
+    rows, base = [], 0.0
+    for b in sorted(blocks, key=lambda b: b["y"]):
+        half = min(b["w"], width) / 2
+        centre = min(max(b["x"], half), width - half)
+        b["left"], b["right"] = centre - half, centre + half
+        row = rows[-1] if rows else None
+        beside = row and all(b["right"] <= o["left"] + 4 or b["left"] >= o["right"] - 4 for o in row["blocks"])
+        if not (beside and b["y"] < row["bottom"]):
+            base = row["bottom"] if row else 0.0
+            row = {"base": base, "bottom": base, "blocks": []}
+            rows.append(row)
+        b["top"] = max(b["y"], row["base"])
+        row["blocks"].append(b)
+        row["bottom"] = max(row["bottom"], b["top"] + b["h"])
+    return rows
+
+
+def placed_grid(width_dxa, blocks):
+    """A borderless table that puts every block {paragraphs, x, y, w, h} (in points) where it was dragged to.
+    A real table, not a floating box: the text can never run under a signature, and Word, the page
+    preview and PDF all show the same thing."""
+    rows = _rows_of(blocks, width_dxa / 20)
+
+    def dxa(points):
+        return min(max(round(points * 20), 0), width_dxa)
+
+    edges = sorted({0, width_dxa, *(dxa(b[side]) for row in rows for b in row["blocks"] for side in ("left", "right"))})
+    tbl = parse_xml(
+        f'<w:tbl {nsdecls("w")}><w:tblPr><w:bidiVisual/><w:tblW w:w="{width_dxa}" w:type="dxa"/><w:jc w:val="center"/>'
+        '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/>'
+        "</w:tblCellMar></w:tblPr><w:tblGrid>"
+        + "".join(f'<w:gridCol w:w="{b - a}"/>' for a, b in reversed(list(zip(edges, edges[1:]))))
+        + "</w:tblGrid></w:tbl>"
+    )
+    for number, row in enumerate(rows):
+        height = round((row["bottom"] - row["base"]) * 20)
+        tr = parse_xml(
+            f'<w:tr {nsdecls("w")}><w:trPr><w:cantSplit/><w:trHeight w:val="{height}" w:hRule="atLeast"/></w:trPr></w:tr>'
+        )
+        cells, at = [], 0
+        for b in sorted(row["blocks"], key=lambda b: b["left"]):
+            left, right = dxa(b["left"]), dxa(b["right"])
+            if left > at:
+                cells.append((at, left, None))
+            cells.append((max(at, left), right, b))
+            at = right
+        if at < width_dxa:
+            cells.append((at, width_dxa, None))
+        for left, right, b in reversed(cells):  # the first cell of a right-to-left table is on the right
+            span = sum(left <= e < right for e in edges)
+            tc = parse_xml(
+                f'<w:tc {nsdecls("w")}><w:tcPr><w:tcW w:w="{right - left}" w:type="dxa"/>'
+                f'<w:gridSpan w:val="{span}"/><w:noWrap/></w:tcPr></w:tc>'
+            )
+            paragraphs = b["paragraphs"] if b else [OxmlElement("w:p")]
+            for i, p in enumerate(paragraphs):
+                if b:
+                    para = Paragraph(p, None)
+                    for ind in p.get_or_add_pPr().findall(qn("w:ind")):
+                        p.pPr.remove(ind)
+                    para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    _spacing(
+                        p,
+                        (b["top"] - row["base"]) * 20 if i == 0 else 0,
+                        number < len(rows) - 1 or i < len(paragraphs) - 1,
+                    )
+                tc.append(p)
+            tr.append(tc)
+        tbl.append(tr)
+    return tbl
+
+
+def _width_of(paragraphs, per_letter):
+    longest = max((len("".join(t.text or "" for t in p.iter(qn("w:t"))).strip()) for p in paragraphs), default=0)
+    return longest * per_letter + 8
+
+
+def _room_for(item, measured):
+    """Points a signature needs. The page measured it when it was dragged; its words may have changed since."""
+    if item.get("width"):
+        return item["width"]
+    return max(measured + 6, _width_of(item["paragraphs"], 4.1)) if measured else _width_of(item["paragraphs"], 5.2)
+
+
+def mark_block(paragraphs, name):
+    """Name the lines of a signature so that the page preview can pick it up and drag it."""
+    for i, p in enumerate(paragraphs):
+        mark = f'{nsdecls("w")} w:id="{9000 + (crc32(f"{name}{i}".encode())) % 90000}"'
+        p.append(parse_xml(f'<w:bookmarkStart {mark} w:name="_sig_{name}_{i}"/>'))
+        p.append(parse_xml(f"<w:bookmarkEnd {mark}/>"))
+
+
+def arrange(width_dxa, items, mark=False):
+    """The table with all the signatures. items: [{name, paragraphs, place, height?, width?}]."""
+    if mark:
+        for item in items:
+            mark_block(item["paragraphs"], item["name"])
+    if not any(item.get("place") for item in items):
+        return signature_grid(width_dxa, [item["paragraphs"] for item in items])
+    width = width_dxa / 20
+    lowest = max(i["place"][1] + (i.get("height") or len(i["paragraphs"]) * LINE_PT) for i in items if i.get("place"))
+    blocks, waiting = [], 0
+    for item in items:
+        place = item.get("place")
+        if not place:  # added after the others were dragged: under them, two a row
+            place = [width * (0.25 if waiting % 2 == 0 else 0.75), lowest + PEN_PT + (waiting // 2) * 80, 0]
+            waiting += 1
+        blocks.append(
+            {
+                "paragraphs": item["paragraphs"],
+                "x": place[0],
+                "y": place[1],
+                "w": _room_for(item, place[2]),
+                "h": item.get("height") or len(item["paragraphs"]) * LINE_PT,
+            }
+        )
+    return placed_grid(width_dxa, blocks)
+
+
+def add_signers(doc, signers, main=None, qr_address=None, mark=False):
+    """All the signatures of a finished letter, and its QR code."""
     from services.word_editor import _text_width_dxa
-    signers = clean_signers(signers)
-    if not signers:
+
+    signers, extra = clean_signers(signers), clean_main(main)
+    table, lines = _main_signature(doc)
+    if extra.get("titles") and lines:
+        for title in extra["titles"].split("\n"):  # under the first position, above the name
+            lines[-1].addprevious(_line(lines[-1], title)) if len(lines) > 1 else lines[-1].addnext(
+                _line(lines[-1], title)
+            )
+        table, lines = _main_signature(doc)
+    dragged = bool(extra.get("place") or (extra.get("qr") and qr_address) or any(s.get("place") for s in signers))
+    if not signers and not dragged:  # the template's own signature stays as it is
+        if qr_address:
+            add_qr(doc, qr_address, mark)
+        if mark and lines:
+            mark_block(lines, "main")
         return
-    table, main = _main_signature(doc)
-    model = main[-1] if main else _default_model()
-    blocks = [[copy.deepcopy(p) for p in main]] if main else []
-    blocks += [[_line(model, s[k]) for k in ("title", "name") if s[k]] for s in signers]
-    grid = signature_grid(_text_width_dxa(doc), blocks)
+    model = lines[-1] if lines else _default_model()
+    items = []
+    if lines:
+        items.append({"name": "main", "paragraphs": [copy.deepcopy(p) for p in lines], "place": extra.get("place")})
+    for i, s in enumerate(signers):
+        items.append(
+            {"name": str(i), "paragraphs": [_line(model, t) for t in signer_lines(s)], "place": s.get("place")}
+        )
+    if dragged and qr_address:
+        place = extra.get("qr") or [_text_width_dxa(doc) / 20 * 0.75, 8, 0]
+        items.append(
+            {"name": "qr", "paragraphs": _qr_paragraphs(doc, qr_address), "place": place, "height": 72, "width": 82}
+        )
+    grid = arrange(_text_width_dxa(doc), items, mark)
     if table is not None:
         table._element.addprevious(grid)
         table._element.getparent().remove(table._element)
     else:
         doc.element.body.find(qn("w:sectPr")).addprevious(grid)
     if grid.getnext() is None or grid.getnext().tag != qn("w:p"):
-        end = OxmlElement("w:p")                 # Word needs a paragraph after the last table
+        end = OxmlElement("w:p")  # Word needs a paragraph after the last table
         grid.addnext(end)
         Paragraph(end, None).paragraph_format.space_after = Pt(0)
+    if qr_address and not dragged:
+        add_qr(doc, qr_address, mark)
 
 
 def qr_png(address):
     import qrcode
+
     code = qrcode.QRCode(box_size=10, border=1, error_correction=qrcode.constants.ERROR_CORRECT_M)
     code.add_data(address)
     code.make(fit=True)
@@ -128,7 +321,24 @@ def qr_png(address):
     return out
 
 
-def add_qr(doc, address):
+def _fill_qr(picture, caption, address):
+    from services.word_editor import _set_run_font
+
+    picture.add_run().add_picture(qr_png(address), width=Cm(2.1))
+    run = caption.add_run("امسح الرمز للتحقق من الخطاب")
+    _set_run_font(run, size_pt=8)
+    run._r.get_or_add_rPr().append(OxmlElement("w:rtl"))
+
+
+def _qr_paragraphs(doc, address):
+    picture, caption = doc.add_paragraph(), doc.add_paragraph()
+    _fill_qr(picture, caption, address)
+    for p in (picture, caption):
+        p._p.getparent().remove(p._p)
+    return [picture._p, caption._p]
+
+
+def add_qr(doc, address, mark=False):
     """In the empty place beside a single signature, otherwise on its own line under the letter."""
     table, _main = _main_signature(doc)
     empty = next((c for c in table.rows[0].cells if not c.text.strip()), None) if table is not None else None
@@ -144,8 +354,6 @@ def add_qr(doc, address):
         p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
     picture.paragraph_format.space_before = Pt(8)
     picture.paragraph_format.keep_with_next = True
-    picture.add_run().add_picture(qr_png(address), width=Cm(2.1))
-    run = caption.add_run("امسح الرمز للتحقق من الخطاب")
-    from services.word_editor import _set_run_font
-    _set_run_font(run, size_pt=8)
-    run._r.get_or_add_rPr().append(OxmlElement("w:rtl"))
+    _fill_qr(picture, caption, address)
+    if mark:
+        mark_block([picture._p, caption._p], "qr")

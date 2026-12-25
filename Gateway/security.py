@@ -4,6 +4,7 @@ Shared security helpers.
 NOTE: an identical copy lives in Gateway/security.py (the Gateway is deployed
 separately and cannot import from core_app). Keep both files in sync.
 """
+
 import hmac
 import os
 import secrets
@@ -12,7 +13,6 @@ from threading import Lock
 from urllib.parse import urlparse
 
 from flask import abort, request, session
-
 
 # ─── Secrets ──────────────────────────────────────────────────────────────────
 
@@ -29,7 +29,7 @@ def require_secret(name: str) -> str:
     if not value:
         raise RuntimeError(
             f"{name} environment variable is required and not set. "
-            f"Generate one with: python3 -c \"import secrets; print(secrets.token_urlsafe(48))\""
+            f'Generate one with: python3 -c "import secrets; print(secrets.token_urlsafe(48))"'
         )
     if value in _INSECURE_DEFAULTS:
         raise RuntimeError(f"{name} is set to a publicly known default value. Generate a new one.")
@@ -37,6 +37,7 @@ def require_secret(name: str) -> str:
 
 
 # ─── Redirects ────────────────────────────────────────────────────────────────
+
 
 def is_safe_redirect(target, allowed_prefixes=()):
     """
@@ -61,12 +62,14 @@ def is_safe_redirect(target, allowed_prefixes=()):
 
 # ─── TOTP brute-force protection ──────────────────────────────────────────────
 
+
 class LoginThrottle:
     """
     In-memory per-account lockout for TOTP verification.
     MAX_ATTEMPTS failures within WINDOW seconds locks the account for LOCKOUT
     seconds. Per-process only; good enough for a small deployment.
     """
+
     MAX_ATTEMPTS = 5
     WINDOW = 15 * 60
     LOCKOUT = 15 * 60
@@ -183,12 +186,10 @@ def init_csrf(app, exempt_endpoints=()):
 
     @app.after_request
     def _csrf_inject(response):
-        if (response.mimetype == "text/html" and response.status_code < 400
-                and not response.direct_passthrough):
+        if response.mimetype == "text/html" and response.status_code < 400 and not response.direct_passthrough:
             body = response.get_data(as_text=True)
             idx = body.lower().find("</head>")
             if idx != -1:
-                snippet = _CSRF_SNIPPET.format(
-                    token=_get_csrf_token(), field=_CSRF_FIELD, header=_CSRF_HEADER)
+                snippet = _CSRF_SNIPPET.format(token=_get_csrf_token(), field=_CSRF_FIELD, header=_CSRF_HEADER)
                 response.set_data(body[:idx] + snippet + body[idx:])
         return response

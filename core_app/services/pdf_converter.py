@@ -1,5 +1,3 @@
-import os
-
 def convert_docx_to_pdf(docx_path, pdf_path):
     """
     PDF conversion via LibreOffice is disabled.

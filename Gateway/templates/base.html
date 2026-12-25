@@ -4,7 +4,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{% block title %}ESSIC Document Numbering{% endblock %}</title>
+  <title>{% block title %}Diwan{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='brand/diwan-mark.svg') }}">
 
   <!-- Bootstrap 5 -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
@@ -731,28 +732,6 @@
     }
 
     /* ── Splash Screen ── */
-    .splash-screen {
-      position: fixed;
-      inset: 0;
-      background: var(--brand-navy);
-      z-index: 9999;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: opacity 0.6s ease-out, visibility 0.6s ease-out;
-    }
-
-    .splash-screen.fade-out {
-      opacity: 0;
-      visibility: hidden;
-    }
-
-    .splash-content {
-      text-align: center;
-      color: #fff;
-      position: relative;
-    }
-
     .essic-loader {
       position: relative;
       width: 80px;
@@ -816,41 +795,12 @@
       }
     }
 
-    .splash-content h2 {
-      font-size: 24px;
-      font-weight: 700;
-      margin: 0;
-      letter-spacing: 1px;
-    }
-
-    .splash-content p {
-      font-size: 14px;
-      color: rgba(255, 255, 255, 0.7);
-      margin-top: 8px;
-    }
   </style>
 </head>
 
 <body>
 
-  <!-- Splash Screen -->
-  <div id="splash-screen" class="splash-screen">
-    <div class="splash-content">
-      <div class="essic-loader">
-        <i class="bi bi-cpu-fill core-chip"></i>
-        <div class="orbit-ring">
-          <i class="bi bi-gear-fill orbit-gear"></i>
-        </div>
-      </div>
-      <h2>ESSIC</h2>
-      <p>Document Numbering</p>
-    </div>
-  </div>
-  <script>
-    if (sessionStorage.getItem('splashShown')) {
-      document.getElementById('splash-screen').style.display = 'none';
-    }
-  </script>
+  {% include "_splash.html" %}
 
   <!-- AI Loading Overlay -->
   <div id="ai-overlay">
@@ -862,7 +812,8 @@
   <aside class="sidebar">
     <div class="sidebar-brand">
       <div style="background: var(--brand-accent); color: var(--brand-navy); font-weight: 800; font-size: 12px; padding: 4px 12px; border-radius: 4px; display: inline-block; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 1px;">ESSIC</div>
-      <h1>Document<br>Numbering</h1>
+      <img src="{{ url_for('static', filename='brand/diwan-mark.svg') }}" alt="" width="46" height="46" style="display:block;margin:0 auto 8px;border-radius:12px;box-shadow:0 0 0 1px rgba(255,255,255,.18);">
+      <h1 style="font-family:inherit;">Diwan <span lang="ar">ديوان</span></h1>
       <p>Horus University</p>
     </div>
     <nav class="sidebar-nav">
@@ -895,7 +846,7 @@
       {% endif %}
     </nav>
     <div class="sidebar-footer">
-      Version 1.0 &nbsp;·&nbsp; ESSIC &copy; A.Elshafee
+      Diwan &nbsp;·&nbsp; Designed by Ahmad Elshafee
     </div>
   </aside>
 
@@ -941,20 +892,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script>
-    if (!sessionStorage.getItem('splashShown')) {
-      sessionStorage.setItem('splashShown', 'true');
-      window.addEventListener('load', () => {
-        setTimeout(() => {
-          const splash = document.getElementById('splash-screen');
-          if (splash) {
-            splash.classList.add('fade-out');
-            setTimeout(() => splash.style.display = 'none', 600);
-          }
-        }, 800);
-      });
-    }
-  </script>
   {% block scripts %}{% endblock %}
 </body>
 

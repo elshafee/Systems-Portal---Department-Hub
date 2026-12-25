@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Recycle Bin{% endblock %}
+{% block page_title %}Recycle Bin{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}">
+<div class="rg">
+  <div class="rg-head"><div><h2>سلة المحذوفات</h2><p class="lead-text">يحتفظ كل مستند هنا بملفاته ورقمه. لا يُستخدم الرقم مرة أخرى إلا بعد الحذف النهائي.</p></div></div>
+  {% macro row(kind, id, code, title, at, by) %}
+  <tr><td><span class="rg-code">{{ code }}</span></td><td>{{ title }}</td><td style="white-space:nowrap">{{ at.strftime('%d/%m/%Y') }}{% if by %}<div class="hint">{{ by }}</div>{% endif %}</td>
+    <td><div class="rg-actions">
+      <form method="post" action="{{ url_for('trash_restore', kind=kind, item_id=id) }}"><button class="btn btn-sm btn-outline-success"><i class="bi bi-arrow-counterclockwise"></i> استعادة</button></form>
+      {% if is_admin %}<form method="post" action="{{ url_for('trash_purge', kind=kind, item_id=id) }}" onsubmit="return confirm('حذف نهائي؟ ستُحذف الملفات أيضاً ولا يمكن استعادتها.')"><button class="btn btn-sm btn-outline-danger">حذف نهائي</button></form>{% endif %}
+    </div></td></tr>
+  {% endmacro %}
+  <div class="rg-card">
+    {% if items or letters or meetings %}
+    <div class="rg-scroll"><table class="rg-table"><thead><tr><th>الرقم</th><th>الموضوع</th><th>تاريخ الحذف</th><th></th></tr></thead><tbody>
+      {% for x in items %}{{ row('document', x.id, x.full_code, x.title or '', x.deleted_at, x.deleted_by) }}{% endfor %}
+      {% for x in letters %}{{ row('incoming', x.id, x.full_code, 'وارد: ' ~ x.subject, x.deleted_at, '') }}{% endfor %}
+      {% for x in meetings %}{{ row('council', x.id, x.meeting_date.strftime('%d/%m/%Y'), 'اجتماع المجلس رقم ' ~ x.number ~ ' - ' ~ x.council_name, x.deleted_at, '') }}{% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="rg-empty"><i class="bi bi-trash3"></i>السلة فارغة.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

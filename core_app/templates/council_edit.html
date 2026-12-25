@@ -35,8 +35,8 @@
     </div></form>
     <div class="rg-card"><h3>الأعضاء</h3><p class="hint">تظهر الأسماء في جدول الحضور، ويختار منها كل عضو اسمه على هاتفه أثناء الجلسة.</p><div id="members"></div>
       <div class="d-flex gap-2 mt-3 flex-wrap"><button type="button" class="btn btn-light border" id="addMember"><i class="bi bi-plus-lg"></i> إضافة عضو</button><button type="button" class="btn btn-light border" id="pasteMembers">لصق قائمة أسماء</button></div></div>
-    <div class="rg-card"><h3>التوقيعات آخر المحضر</h3><p class="hint">التوقيع الأول يسار الصفحة، والثاني يمينها، ثم صف جديد لكل توقيعين. اترك الاسم فارغاً ليُكتب باليد.</p><div id="signers"></div>
-      <button type="button" class="btn btn-light border mt-3" id="addSignerRow"><i class="bi bi-plus-lg"></i> إضافة توقيع</button></div>
+    <div class="rg-card"><h3>التوقيعات آخر المحضر</h3><p class="hint">التوقيع الأول يسار الصفحة، والثاني يمينها، ثم صف جديد لكل توقيعين. اترك الاسم فارغاً ليُكتب باليد. ويمكنك سحب أي توقيع إلى مكان آخر في معاينة المحضر.</p><div id="signers"></div>
+      <button type="button" class="btn btn-light border mt-3" id="addSignerRow"><i class="bi bi-plus-lg"></i> إضافة توقيع</button> <button type="button" class="btn btn-light border mt-3" id="resetPlaces" hidden><i class="bi bi-arrow-counterclockwise"></i> إعادة التوقيعات إلى أماكنها</button></div>
   </section>
 
   <section id="tab-invites" hidden>
@@ -97,6 +97,8 @@
 <script src="{{ url_for('static', filename='vendor/jszip-3.10.1.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/docx_pages.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/signatures.css') }}">
+<script src="{{ url_for('static', filename='js/signatures.js') }}"></script>
 <script>window.LOAD_FORMS = true;</script>
 <script src="{{ url_for('static', filename='js/council_agenda.js') }}"></script>
 <script>window.COUNCIL = { data: {{ data|tojson }}, autoOpening: {{ auto_opening|tojson }}, maxFile: {{ max_file }}, minutes: {{ url_for('council_preview', meeting_id=m.id)|tojson }} };</script>

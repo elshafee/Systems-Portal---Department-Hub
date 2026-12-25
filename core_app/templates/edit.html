@@ -214,8 +214,9 @@
                 <input type="text" class="form-control" name="signer_name" id="signer_name" value="{{ options.signer_name or '' }}" placeholder="مثال: المهندس/ أحمد محمد">
               </div>
 
-              {% set signers = options.signers or [] %}{% set qr_on = options.qr_token %}
-              {% if is_letter %}{% include "_signers.html" %}{% endif %}
+              {% set signers = options.signers or [] %}{% set main_signature = options.main_signature or {} %}{% set qr_on = options.qr_token %}
+              {% if is_letter %}{% include "_signers.html" %}
+              <button type="button" class="btn btn-outline-primary w-100 mb-3" id="openPreview"><i class="bi bi-arrows-move"></i> معاينة الصفحة وتحريك التوقيع</button>{% endif %}
 
               <div class="mb-3 p-2 bg-light rounded border" id="edit-table-align-group" style="text-align: right; border-color:#e2e8f0 !important;">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -279,6 +280,51 @@
 {% endblock %}
 
 {% block scripts %}
+{% if is_letter %}
+<div class="modal fade" id="letterPreview" tabindex="-1" aria-labelledby="letterPreviewTitle" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-header" dir="rtl">
+      <h5 class="modal-title fs-6 fw-bold" id="letterPreviewTitle">اسحب التوقيع إلى المكان الذي تريده</h5>
+      <span class="small text-muted mx-3" id="letterPreviewState" role="status"></span>
+      <button type="button" class="btn btn-primary btn-sm ms-0 me-auto" data-bs-dismiss="modal">تم</button>
+    </div>
+    <div class="modal-body sig-area" style="background:#e9eef4;"><div id="letterPages" style="width:794px;margin:0 auto;"></div></div>
+  </div></div>
+</div>
+<style>#letterPages section.docx { background:#fff; box-shadow:0 2px 12px rgba(15,39,68,.15); margin-bottom:16px; }</style>
+<script src="{{ url_for('static', filename='vendor/jszip-3.10.1.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/docx_pages.js') }}"></script>
+<script>
+  (function () {
+    const pages = document.getElementById('letterPages'), state = document.getElementById('letterPreviewState');
+    let drawing = 0;
+    async function draw() {
+      const mine = ++drawing;
+      state.textContent = 'جارٍ التحديث…';
+      try {
+        syncEditorToHidden();
+        const answer = await fetch({{ url_for('edit_preview', doc_id=doc.id) | tojson }}, { method: 'POST', body: new FormData(document.getElementById('edit-form')) });
+        if (!answer.ok) throw new Error(answer.status);
+        const box = document.createElement('div');
+        await renderDocxPages(await answer.blob(), box);
+        if (mine !== drawing) return;
+        pages.replaceChildren(...box.childNodes);
+        pages.style.zoom = Math.min(1, (pages.parentElement.clientWidth - 32) / 794);
+        Signatures.drag(pages, places => { window.signatureForm.savePlaces(places); draw(); });
+        state.textContent = 'يُحفظ المكان عند حفظ الخطاب.';
+      } catch (e) {
+        console.warn('[letter preview]', e);
+        if (mine === drawing) state.textContent = 'تعذر عرض المعاينة. حاول مرة أخرى.';
+      }
+    }
+    const modal = document.getElementById('letterPreview');
+    document.body.append(modal);
+    modal.addEventListener('shown.bs.modal', draw);
+    document.getElementById('openPreview').addEventListener('click', () => bootstrap.Modal.getOrCreateInstance(modal).show());
+  })();
+</script>
+{% endif %}
 <style>
   details.form-fold { border:1px solid #e2e8f0; border-radius:8px; background:#fbfcfe; padding:0 12px; }
   details.form-fold > summary { cursor:pointer; padding:10px 0; font-weight:700; color:#0f2744; list-style:none; }

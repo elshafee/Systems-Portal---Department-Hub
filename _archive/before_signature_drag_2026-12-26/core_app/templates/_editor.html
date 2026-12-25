@@ -1,0 +1,133 @@
+{# The letter editor: Word-style toolbar + page. Used by the new-letter and edit pages; behaviour in static/js/editor_tools.js #}
+{% macro btn(icon, title, attrs, text='') -%}
+<button type="button" class="wt-btn" title="{{ title }}" aria-label="{{ title }}" {{ attrs|safe }}><i class="bi bi-{{ icon }}"></i>{% if text %} <span>{{ text }}</span>{% endif %}</button>
+{%- endmacro %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/editor.css') }}">
+<div id="letterEditor" class="letter-editor" dir="rtl">
+  <div class="wt-bar" id="editorToolbar" role="toolbar" aria-label="أدوات التنسيق">
+    <div class="wt-group">
+      {{ btn('arrow-counterclockwise', 'تراجع (Ctrl+Z)', 'data-cmd="undo"') }}
+      {{ btn('arrow-clockwise', 'إعادة (Ctrl+Y)', 'data-cmd="redo"') }}
+    </div>
+    <div class="wt-group">
+      <select id="wtStyle" class="wt-select" title="نمط الفقرة" aria-label="نمط الفقرة">
+        <option value="p">نص عادي</option><option value="h1">عنوان رئيسي</option>
+        <option value="h2">عنوان فرعي</option><option value="h3">عنوان صغير</option>
+      </select>
+      <select id="wtSize" class="wt-select" title="حجم الخط" aria-label="حجم الخط">
+        <option value="">حجم تلقائي</option>
+        {% for n in (8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 36) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="wt-group">
+      {{ btn('type-bold', 'غامق (Ctrl+B)', 'data-cmd="bold"') }}
+      {{ btn('type-italic', 'مائل (Ctrl+I)', 'data-cmd="italic"') }}
+      {{ btn('type-underline', 'تحته خط (Ctrl+U)', 'data-cmd="underline"') }}
+      {{ btn('type-strikethrough', 'يتوسطه خط', 'data-cmd="strikeThrough"') }}
+      {{ btn('superscript', 'مرتفع', 'data-cmd="superscript"') }}
+      {{ btn('subscript', 'منخفض', 'data-cmd="subscript"') }}
+    </div>
+    <div class="wt-group">
+      <div class="wt-menu">
+        {{ btn('fonts', 'لون الخط', 'data-menu id="wtColorBtn"') }}
+        <div class="wt-pop">
+          <div class="wt-swatches">
+            {% for c, n in (('#000000','أسود'),('#1F4E79','كحلي'),('#2563EB','أزرق'),('#DC2626','أحمر'),('#16A34A','أخضر'),('#B4871A','ذهبي'),('#7C3AED','بنفسجي'),('#6B7280','رمادي')) %}
+            <button type="button" data-color="{{ c }}" style="background:{{ c }}" title="{{ n }}" aria-label="{{ n }}"></button>{% endfor %}
+          </div>
+          <label class="wt-custom">لون آخر <input type="color" id="wtColor" value="#1f4e79"></label>
+        </div>
+      </div>
+      <div class="wt-menu">
+        {{ btn('highlighter', 'تمييز النص', 'data-menu') }}
+        <div class="wt-pop">
+          <div class="wt-swatches">
+            {% for c, n in (('#FEF08A','أصفر'),('#BBF7D0','أخضر'),('#BAE6FD','أزرق'),('#FBCFE8','وردي'),('#FED7AA','برتقالي')) %}
+            <button type="button" data-highlight="{{ c }}" style="background:{{ c }}" title="{{ n }}" aria-label="{{ n }}"></button>{% endfor %}
+          </div>
+          <button type="button" class="wt-item" data-highlight="transparent">بلا تمييز</button>
+        </div>
+      </div>
+      {{ btn('eraser', 'مسح التنسيق', 'data-act="clear"') }}
+    </div>
+    <div class="wt-group">
+      {{ btn('text-right', 'محاذاة لليمين', 'data-align="right"') }}
+      {{ btn('text-center', 'توسيط', 'data-align="center"') }}
+      {{ btn('text-left', 'محاذاة لليسار', 'data-align="left"') }}
+      {{ btn('justify', 'ضبط من الجانبين', 'data-align="justify"') }}
+    </div>
+    <div class="wt-group">
+      {{ btn('list-ul', 'قائمة نقطية', 'data-cmd="insertUnorderedList"') }}
+      {{ btn('list-ol', 'قائمة رقمية', 'data-cmd="insertOrderedList"') }}
+      {{ btn('text-indent-right', 'زيادة المسافة البادئة', 'data-indent="1"') }}
+      {{ btn('text-indent-left', 'إنقاص المسافة البادئة', 'data-indent="-1"') }}
+      <select id="wtSpacing" class="wt-select" title="تباعد الأسطر" aria-label="تباعد الأسطر">
+        <option value="">تباعد الأسطر</option><option value="1">1.0</option><option value="1.15">1.15</option>
+        <option value="1.5">1.5</option><option value="2">2.0</option><option value="2.5">2.5</option>
+      </select>
+      <button type="button" class="wt-btn wt-dir" data-dir="rtl" title="من اليمين إلى اليسار">RTL</button>
+      <button type="button" class="wt-btn wt-dir" data-dir="ltr" title="من اليسار إلى اليمين">LTR</button>
+    </div>
+    <div class="wt-group wt-insert">
+      <span class="wt-label">إدراج</span>
+      {{ btn('hr', 'خط أفقي', 'data-act="line"', 'خط') }}
+      {{ btn('file-break', 'فاصل صفحات (Ctrl+Enter)', 'data-act="pagebreak"', 'صفحة جديدة') }}
+      <div class="wt-menu">
+        {{ btn('table', 'إدراج جدول', 'data-menu', 'جدول') }}
+        <div class="wt-pop"><div class="wt-grid" id="wtGrid"></div><div class="wt-grid-label" id="wtGridLabel">اختر حجم الجدول</div></div>
+      </div>
+      {{ btn('image', 'إدراج صورة', 'data-act="image"', 'صورة') }}
+      <input type="file" id="editorImageInput" accept="image/png,image/jpeg,image/gif,image/webp" multiple style="display:none" form="__none__">
+    </div>
+    <div class="wt-group">
+      {{ btn('stars', 'مساعد الذكاء الاصطناعي', 'data-act="ai" id="wtAiBtn"', 'مساعد AI') }}
+    </div>
+    <div class="wt-group">
+      {{ btn('search', 'بحث واستبدال (Ctrl+F)', 'data-act="find"') }}
+      {{ btn('arrows-fullscreen', 'ملء الشاشة', 'data-act="full" id="wtFull"') }}
+    </div>
+  </div>
+
+  <div class="wt-sub wt-ai" id="wtAi" hidden data-url="{{ url_for('ai_edit_text') }}">
+    <span class="wt-ai-scope" id="wtAiScope"></span>
+    <div class="wt-ai-row">
+      {% for key, label in (('improve','تحسين الصياغة'),('fix','تصحيح الأخطاء'),('formal','أكثر رسمية'),('shorten','اختصار'),('expand','توسيع'),('bullets','إلى نقاط'),('table','إلى جدول'),('to_en','ترجمة للإنجليزية'),('to_ar','ترجمة للعربية')) %}<button type="button" data-ai="{{ key }}">{{ label }}</button>{% endfor %}
+    </div>
+    <div class="wt-ai-row">
+      <input type="text" id="wtAiText" maxlength="2000" placeholder="أو اكتب ما تريده: أضف فقرة عن الميزانية، اجعل النبرة ألطف…" aria-label="تعليمات المساعد" form="__none__">
+      <button type="button" class="wt-ai-go" data-ai="custom">تنفيذ</button>
+      <button type="button" data-ai="close" aria-label="إغلاق"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <label style="font-size:13px"><input type="checkbox" id="wtAiPrivate" form="__none__" {{ 'checked disabled' if ai_always_private() }}> نص سري: Groq أو Cloudflare فقط</label>
+    <span id="wtAiInfo" role="status"></span>
+  </div>
+  <div class="wt-sub" id="wtFind" hidden>
+    <input type="text" id="wtFindText" placeholder="بحث عن" aria-label="بحث عن" form="__none__">
+    <input type="text" id="wtReplaceText" placeholder="استبدال بـ" aria-label="استبدال بـ" form="__none__">
+    <button type="button" data-find="next">التالي</button>
+    <button type="button" data-find="one">استبدال</button>
+    <button type="button" data-find="all">استبدال الكل</button>
+    <span id="wtFindInfo" role="status"></span>
+    <button type="button" data-find="close" aria-label="إغلاق"><i class="bi bi-x-lg"></i></button>
+  </div>
+  <div class="wt-sub" id="wtTable" hidden>
+    <b>الجدول:</b>
+    <button type="button" data-table="row">+ صف</button><button type="button" data-table="col">+ عمود</button>
+    <button type="button" data-table="delrow">حذف الصف</button><button type="button" data-table="delcol">حذف العمود</button>
+    <select id="wtDesign" aria-label="شكل الجدول"><option value="navy">رأس كحلي</option><option value="gold">رأس ذهبي</option><option value="plain">بسيط</option><option value="clear">بدون حدود</option></select>
+    <button type="button" class="wt-danger" data-table="delete">حذف الجدول</button>
+  </div>
+  <div class="wt-sub" id="editorImageBar" style="display:none;">
+    <b>حجم الصورة:</b>
+    <button type="button" data-w="144">صغير</button><button type="button" data-w="288">متوسط</button>
+    <button type="button" data-w="432">كبير</button><button type="button" data-w="576">عرض الصفحة</button>
+    <button type="button" class="wt-danger" data-act="delete">حذف الصورة</button>
+  </div>
+
+  <div class="wt-desk">
+    <div id="richBodyEditor" class="wt-page" contenteditable="true" role="textbox" aria-multiline="true" aria-label="نص الخطاب" dir="rtl"
+      placeholder="اكتب نص الخطاب هنا، أو الصق النص والصور والجداول مباشرة"></div>
+  </div>
+  <div class="wt-status"><span id="wtCount"></span><span>اضغط على صورة أو جدول لإظهار أدواته</span></div>
+</div>
+<textarea name="full_body" id="full_body_hidden" style="display:none;"></textarea>

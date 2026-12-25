@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>اجتماع المجلس رقم {{ m.number }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}">
+{% include "_council_theme.html" %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/loading.css') }}"></head>
+<body class="room-page {{ 'is-screen' if screen }}">
+<div class="offline" id="offline" hidden>انقطع الاتصال. جارٍ إعادة المحاولة…</div>
+<div id="room"></div>
+{% if not screen %}<div class="me" id="me" hidden></div>{% endif %}
+<script>window.LOAD_FORMS = true;</script><script src="{{ url_for('static', filename='js/loading.js') }}"></script>
+<script src="{{ url_for('static', filename='js/council_room.js') }}"></script>
+<script>
+(() => {
+  const SCREEN = {{ screen|tojson }}, BASE = {{ ('/c/' ~ m.token)|tojson }};
+  const view = new RoomView(document.getElementById('room'), {
+    screen: SCREEN, fileUrl: id => `${BASE}/file/${id}`, qr: {{ (url_for('council_qr', meeting_id=m.id) if screen else none)|tojson }},
+    lib: {% include "_council_lib.html" %} });
+  const box = document.getElementById('me'), $ = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  let failures = 0, meKey = '', busy = false, entered = false, timer;
+  const send = async (path, body) => {
+    const r = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'تعذر الإرسال. حدّث الصفحة وحاول مرة أخرى.');
+    return d;
+  };
+  function drawMe(s, error) {
+    if (!box) return;
+    if (!s.me && s.names?.length) { meKey = ''; return drawEntry(s, error); }
+    const t = s.topic, key = JSON.stringify([s.status, s.me, t?.id, t?.voting, error]);
+    if (key === meKey) return;
+    meKey = key; entry = null;
+    box.hidden = !s.me; box.replaceChildren();
+    if (box.hidden) return;
+    if (s.me.name) remember(s.me.name);
+    {
+      const who = $('div', 'who'), out = $('button', '', 'تغيير الاسم'); out.type = 'button';
+      out.onclick = async () => { const done = Loading.start(out); try { await send('/join', { leave: true }); } catch {} await tick(); done(); };
+      who.append($('span', '', `✓ ${s.me.name}`), out); box.append(who);
+      if (s.status === 'draft') box.append($('p', '', 'سجلنا دخولك. تبدأ الجلسة هنا تلقائياً.'));
+      if (t?.voting === 'open' && s.me.can_vote) {
+        const c = $('div', 'choices');
+        for (const [k, name] of [['yes', 'موافق'], ['no', 'غير موافق'], ['abstain', 'ممتنع']]) {
+          const b = $('button', '', name); b.type = 'button'; b.setAttribute('aria-pressed', s.me.choice === k);
+          b.onclick = async () => {
+            if (busy) return; busy = true; const done = Loading.start(b);
+            try { await send('/vote', { topic: t.id, choice: k }); s.me.choice = k; meKey = ''; drawMe(s); } catch (e) { meKey = ''; drawMe(s, e.message); }
+            done(); busy = false; tick();
+          };
+          c.append(b);
+        }
+        box.append(c, $('p', '', s.me.choice ? 'سُجل صوتك. يمكنك تغييره حتى إغلاق التصويت.' : 'اختر صوتك.'));
+      } else if (t?.voting === 'closed' && s.me.choice) box.append($('p', '', 'أُغلق التصويت، وصوتك مسجل.'));
+    }
+    if (error) box.append($('p', 'err', error));
+  }
+
+  // Coming in: one box for the name or the e-mail address, the names under it, one tap to come back
+  let entry = null;
+  const remember = name => { try { localStorage.setItem('council-name', name); } catch {} };
+  const known = () => { try { return localStorage.getItem('council-name') || ''; } catch { return ''; } };
+  const plain = x => x.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+  async function enter(body, button) {
+    if (busy) return; busy = true; const done = Loading.start(button); let error = '';
+    try { await send('/join', body); } catch (e) { error = e.message; }
+    done(); busy = false; await tick();
+    if (error && entry) { entry.error.textContent = error; entry.error.hidden = false; }
+  }
+  function drawEntry(s, error) {
+    box.hidden = false;
+    if (!entry) {
+      const form = $('form', 'entry'), label = $('label', '', ''), row = $('div', 'row'), input = $('input'), go = $('button', 'go', 'دخول');
+      input.id = 'who'; input.name = 'who'; input.autocomplete = 'email'; input.setAttribute('autocapitalize', 'off'); input.spellcheck = false; label.htmlFor = 'who';
+      const back = $('div', 'back'), names = $('div', 'names'), err = $('p', 'err'); err.hidden = true; err.setAttribute('role', 'alert');
+      row.append(input, go); form.append(back, label, row, err, names); box.replaceChildren(form);
+      entry = { input, label, back, names, error: err, key: '' };
+      input.oninput = () => { err.hidden = true; entry.key = ''; list(entry.s); };
+      form.onsubmit = e => {
+        e.preventDefault(); const text = input.value.trim(), hits = found(entry.s);
+        if (text.includes('@')) return enter({ email: text }, go);
+        const exact = hits.filter(n => plain(n.name) === plain(text)), one = exact.length === 1 ? exact[0] : hits.length === 1 ? hits[0] : null;
+        if (text && one) return enter({ member: one.id }, go);
+        err.textContent = !text ? 'اكتب اسمك أو اختره من القائمة.' : hits.length ? 'اختر اسمك من القائمة.' : 'لم نجد هذا الاسم. جرّب جزءاً من الاسم.'; err.hidden = false; input.focus();
+      };
+    }
+    entry.s = s; list(s);
+    if (error) { entry.error.textContent = error; entry.error.hidden = false; }
+  }
+  const found = s => { const words = plain(entry.input.value).split(' ').filter(Boolean); return entry.input.value.includes('@') ? [] : s.names.filter(n => words.every(w => plain(n.name).includes(w))); };
+  function list(s) {
+    const key = JSON.stringify([s.names, s.was, s.emails]);
+    if (key === entry.key) return;
+    entry.key = key;
+    entry.label.textContent = s.emails ? 'اكتب اسمك أو بريدك الإلكتروني للحضور والتصويت' : 'اكتب اسمك أو اختره للحضور والتصويت';
+    entry.input.placeholder = s.emails ? 'الاسم أو البريد' : 'الاسم';
+    const mine = s.names.find(n => n.id === s.was) || s.names.find(n => n.name === known());
+    entry.back.replaceChildren();
+    if (mine) {
+      const b = $('button', 'go', `الدخول باسم ${mine.name}`); b.type = 'button'; b.onclick = () => enter({ member: mine.id }, b); entry.back.append(b);
+      if (mine.id === s.was && mine.taken) entry.back.append($('p', '', 'اسمك مفتوح على جهاز آخر. اضغط لتنتقل إلى هذا الجهاز.'));
+    }
+    entry.names.replaceChildren(...found(s).filter(n => n !== mine || entry.input.value).map(n => {
+      const b = $('button', '', n.name); b.type = 'button'; b.onclick = () => enter({ member: n.id }, b);
+      if (n.taken) b.append($('small', '', 'متصل من جهاز آخر'));
+      return b;
+    }));
+  }
+  async function tick() {
+    clearTimeout(timer);
+    try {
+      const r = await fetch(BASE + '/state', { cache: 'no-store' });
+      if (r.status === 404) { document.getElementById('offline').textContent = 'تغيّر رابط الاجتماع. امسح الرمز الجديد من الشاشة.'; document.getElementById('offline').hidden = false; if (!SCREEN) return; }
+      if (!r.ok) throw new Error(r.status);
+      const s = await r.json(); failures = 0; document.getElementById('offline').hidden = true;
+      entered = !!s.me; view.render(s); drawMe(s);
+    } catch (e) { if (++failures > 2) document.getElementById('offline').hidden = false; }
+    timer = setTimeout(tick, document.hidden ? 15000 : Math.min(2000 * (1 + failures), 10000));
+  }
+  // Closing the page frees the name at once for another device; coming back to this one needs nothing
+  if (!SCREEN) addEventListener('pagehide', () => { if (entered) fetch(BASE + '/join', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{"away":true}' }).catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+  tick();
+  {% if screen %}
+  // One computer for everything: the arrow keys move the session from this window too
+  const channel = 'BroadcastChannel' in window ? new BroadcastChannel('council-{{ m.id }}') : null;
+  if (channel) channel.onmessage = e => { if (e.data === 'changed') tick(); };
+  document.addEventListener('keydown', e => {
+    if (['ArrowLeft', 'PageDown', ' ', 'ArrowRight', 'PageUp'].includes(e.key)) { e.preventDefault(); channel?.postMessage(e.key === 'ArrowRight' || e.key === 'PageUp' ? 'previous' : 'next'); }
+    if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  });
+  document.addEventListener('dblclick', () => document.documentElement.requestFullscreen?.());
+  {% endif %}
+})();
+</script></body></html>

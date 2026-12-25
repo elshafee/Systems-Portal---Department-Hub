@@ -1,0 +1,35 @@
+{# Frame of the sign-in pages. Blocks: title, task. #}
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}تسجيل الدخول{% endblock %} — Diwan</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='brand/diwan-mark.svg') }}">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+</head>
+<body>
+  {% block splash %}{% endblock %}
+  <header class="brand">
+    <svg class="brand-art" viewBox="0 0 64 64" aria-hidden="true">
+      <path class="wide" pathLength="1" d="M52 6v14c0 14-10 24-25 24H12"/>
+      <path class="spark" pathLength="1" d="M52 6v14c0 14-10 24-25 24H12"/>
+      <path pathLength="1" d="M44 2v17c0 10-7 17-18 17H6"/>
+      <path pathLength="1" d="M60 10v12c0 18-13 30-31 30H18"/>
+      <circle cx="10" cy="44" r="4"/><circle cx="5" cy="36" r="1.600"/><circle cx="17" cy="52" r="1.600"/>
+    </svg>
+    <img class="brand-mark" src="{{ url_for('static', filename='brand/diwan-mark.svg') }}" alt="">
+    <h1><span>ديوان</span> <bdi lang="en">Diwan</bdi></h1>
+    <p>الخطابات الرسمية والمجالس والسجلات لأقسام كلية الهندسة، جامعة حورس.</p>
+    <small dir="ltr">Designed by Ahmad Elshafee</small>
+  </header>
+  <main class="task"><div class="panel">
+    {% block steps %}{% endblock %}
+    {% for category, message in get_flashed_messages(with_categories=true) %}<div class="notice {{ category }}" role="alert">{{ message }}</div>{% endfor %}
+    {% block task %}{% endblock %}
+  </div></main>
+  <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+</body>
+</html>

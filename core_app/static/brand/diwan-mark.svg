@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Diwan">
+  <rect width="64" height="64" rx="14" fill="#0f2744"/>
+  <path d="M19 12h19l11 11v24a5 5 0 0 1-5 5H19a5 5 0 0 1-5-5V17a5 5 0 0 1 5-5z" fill="#fff"/>
+  <path d="M38 12l11 11H41a3 3 0 0 1-3-3z" fill="#d9a62b"/>
+  <path d="M41 30v2.500c0 6-4.500 10-11 10h-8" fill="none" stroke="#1a5fa8" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="21" cy="42.500" r="3.600" fill="#d9a62b"/>
+  <path d="M22 24h10" stroke="#9fb0c6" stroke-width="3" stroke-linecap="round"/>
+</svg>
