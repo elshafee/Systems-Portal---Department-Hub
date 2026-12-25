@@ -8,7 +8,7 @@ import re
 import smtplib
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, formatdate, make_msgid
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 _HOURS = ("الواحدة", "الثانية", "الثالثة", "الرابعة", "الخامسة", "السادسة", "السابعة", "الثامنة", "التاسعة", "العاشرة", "الحادية", "الثانية عشر")
@@ -153,4 +153,9 @@ def why(error):
 
 def post(server, sender, sender_name, message, to):
     message["From"], message["To"] = formataddr((one_line(sender_name), sender)), to
+    if not message.get("Date"):
+        message["Date"] = formatdate(localtime=True)
+    if not message.get("Message-ID"):
+        domain = sender.split("@", 1)[1] if "@" in sender else None
+        message["Message-ID"] = make_msgid(domain=domain)
     server.send_message(message, from_addr=sender, to_addrs=[to])
