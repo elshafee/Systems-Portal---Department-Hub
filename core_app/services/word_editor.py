@@ -532,16 +532,15 @@ def _fit_table_to_text_width(table, width_dxa, equal_columns=False):
                 tcW.set(qn('w:type'), 'dxa')
 
 
-# Logo sizes of the ESSIC letterhead (EMU) and its logo row height (twentieths of a point)
-ESSIC_WORDMARK_H, ESSIC_SEAL_H, ESSIC_LOGO_ROW_H = 459902, 537210, 943
+# Every logo of every letterhead is 1.4 cm high (EMU); the logo row's height is in twentieths of a point
+LOGO_H, ESSIC_LOGO_ROW_H = 504000, 943
 
 
 def _match_essic_header(table):
     """Give a logo table the same logo and row heights as ESSIC, keeping each logo's proportions."""
     for ext in table._element.xpath('.//wp:inline/wp:extent'):
         cx, cy = int(ext.get('cx')), int(ext.get('cy'))
-        h = ESSIC_WORDMARK_H if cx > cy * 1.5 else ESSIC_SEAL_H
-        w = round(cx * h / cy)
+        h, w = LOGO_H, round(cx * LOGO_H / cy)
         targets = [ext] + ext.getparent().xpath('.//pic:spPr/a:xfrm/a:ext')
         for el in targets:
             el.set('cx', str(w))

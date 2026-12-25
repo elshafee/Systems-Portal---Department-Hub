@@ -1,5 +1,5 @@
 :root { --bar:#947D27; --bar-text:#000; --accent:#947D27; --soft:#f4efdc; --dept-navy:#0f1c2e; }      /* replaced by _council_theme.html */
-.dept-logos { display:flex; justify-content:space-between; align-items:center; gap:18px; direction:ltr; margin-bottom:18px; } .dept-logos img { height:58px; max-width:31%; object-fit:contain; }
+.dept-logos { display:flex; justify-content:space-between; align-items:center; gap:18px; direction:ltr; margin-bottom:18px; } .dept-logos img { height:58px; width:auto; max-width:48%; object-fit:contain; } @media (max-width:480px) { .dept-logos { gap:10px; } .dept-logos img { height:34px; } }
 .room-center .dept-logos { justify-content:center; gap:3em; margin-bottom:1.6em; } .room-center .dept-logos img { height:5em; }
 /* The presented card is the table row of the printed minutes, enlarged: label column in the department's colour, black rules. */
 .room { --gold:var(--bar); --gold-light:#C9A84A; --navy:var(--dept-navy); direction:rtl; position:relative; background:#fff; color:#111; font-family:'Times New Roman',Times,serif; overflow:hidden; display:flex; flex-direction:column; height:100%; }
