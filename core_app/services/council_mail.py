@@ -144,6 +144,10 @@ def why(error):
         return "رفض خادم البريد هذا العنوان."
     if isinstance(error, (OSError, smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError)) and not isinstance(error, smtplib.SMTPResponseException):
         return "تعذر الاتصال بخادم البريد. حاول مرة أخرى."
+    if isinstance(error, smtplib.SMTPResponseException):
+        raw = error.smtp_error.decode("utf-8", "replace") if isinstance(error.smtp_error, bytes) else str(error.smtp_error)
+        detail = one_line(raw)[:200]
+        return f"لم يقبل خادم البريد الرسالة ({type(error).__name__} {error.smtp_code}: {detail})."
     return f"لم يقبل خادم البريد الرسالة ({type(error).__name__})."
 
 
