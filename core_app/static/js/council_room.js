@@ -83,6 +83,11 @@
     }
   }
 
+  // Movement: the next topic comes from the left, as a page of an Arabic book, and the previous one from the right
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const move = (e, frames, ms, delay = 0) => { if (e && !still.matches && e.animate) e.animate(frames, { duration: ms, delay, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }); };
+  const place = s => s.end || s.status === 'closed' ? 1e6 : s.topic ? s.topic.n || .5 : 0;
+
   // opts: screen (fit the text to the screen, follow the presenter), fileUrl(id), lib, qr
   window.RoomView = class {
     constructor(host, opts) {
@@ -102,12 +107,33 @@
       const before = this.s; this.key = key; this.s = s;
       if (before?.topic?.id !== s.topic?.id) { this.own = null; this.dismissed = null; }
       if (before?.file !== s.file) { this.dismissed = null; if (s.file) this.own = null; }
+      const turn = before && (before.topic?.id !== s.topic?.id || before.status !== s.status || before.end !== s.end);
+      const ghost = turn && !still.matches && this.leave();
       this.head.firstChild.textContent = s.name;
       this.head.lastChild.textContent = s.topic?.n ? `${s.topic.n} من ${s.total}` : '';
       this.head.style.visibility = s.topic ? 'visible' : 'hidden';
       this.main.replaceChildren(...(s.topic ? this.card(s) : [this.cover(s)]));
       this.fit(); this.showFile();
+      if (!before) move(this.main, [{ opacity: 0 }, { opacity: 1 }], 350);
+      else if (turn) {
+        const side = place(s) >= place(before) ? 1 : -1, far = this.host.clientWidth * (this.o.screen ? .3 : .6);
+        ghost?.animate([{ opacity: 1 }, { opacity: 0, transform: `translateX(${side * far}px)` }], { duration: 190, easing: 'ease-in', fill: 'forwards' });
+        move(this.main, [{ opacity: 0, transform: `translateX(${-side * far}px)` }, { opacity: 1, transform: 'none' }], 420, 170);
+      } else if (s.topic) {
+        const a = before.topic, b = s.topic;
+        if (a.decision !== b.decision) move(this.main.querySelector('.room-decision'), [{ background: '#fff3c9' }, { background: '#fff3c900' }], 1400);
+        if (a.voting !== b.voting || a.outcome !== b.outcome) this.main.querySelectorAll('.room-vote > *').forEach((x, i) => move(x, [{ opacity: 0, transform: 'translateY(.8em)' }, { opacity: 1, transform: 'none' }], 380, i * 90));
+      }
       if (s.file && s.page !== before?.page && this.o.screen) this.files.goto(s.page || 1);
+    }
+    // A picture of what is leaving, laid over the same place while it moves away
+    leave() {
+      this.host.querySelector('.room-ghost')?.remove();
+      const g = this.main.cloneNode(true), m = this.main;
+      g.classList.add('room-ghost'); g.setAttribute('aria-hidden', 'true'); g.inert = true;
+      g.style.cssText = `top:${m.offsetTop}px;left:${m.offsetLeft}px;width:${m.offsetWidth}px;height:${m.offsetHeight}px`;
+      m.after(g); g.scrollTop = m.scrollTop; setTimeout(() => g.remove(), 320);
+      return g;
     }
     cover(s) {
       const c = el('div', 'room-center'), h = el('h1');
@@ -161,6 +187,7 @@
     showFile() {
       const t = this.s?.topic;
       const id = this.own || (this.s?.file && this.s.file !== this.dismissed ? this.s.file : null), f = t?.files.find(x => x.id === id);
+      if (f && this.panel.hidden) move(this.panel, [{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], 320);
       this.panel.hidden = !f;
       if (!f) return this.files.close();
       const title = this.panel.querySelector('header div');

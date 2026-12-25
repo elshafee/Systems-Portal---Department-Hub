@@ -229,7 +229,7 @@
     }
 
     .content-area > * {
-      animation: fadeInUp 0.22s ease-out both;
+      animation: fadeInUp 0.22s ease-out backwards;
     }
 
 
@@ -754,6 +754,24 @@
       }
     }
 
+    /* ── Moving between pages: the frame stays, the content fades and rises, the chosen department slides across ──
+       Browsers without this feature keep the short entrance of the content alone. */
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+      .sidebar { view-transition-name: side; }
+      .topbar { view-transition-name: topbar; }
+      .offices { view-transition-name: offices; }
+      .offices .office.on { view-transition-name: office-on; }
+      ::view-transition-old(root) { animation: page-out .13s ease-in both; }
+      ::view-transition-new(root) { animation: page-in .28s .07s cubic-bezier(.2, .7, .2, 1) both; }
+      ::view-transition-group(office-on) { animation-duration: .32s; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+      ::view-transition-old(side), ::view-transition-new(side), ::view-transition-old(topbar), ::view-transition-new(topbar) { animation-duration: .15s; }
+      html.moved .content-area > * { animation: none; }
+    }
+    @keyframes page-out { to { opacity: 0; } }
+    @keyframes page-in { from { opacity: 0; transform: translateY(18px); } }
+    @media (prefers-reduced-motion: reduce) { .content-area > * { animation: none !important; } }
+
     /* ── Splash Screen ── */
     .splash-screen {
       position: fixed;
@@ -798,6 +816,11 @@
       margin-top: 8px;
     }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/ui.css') }}">
+  <script>
+    (c => { c.add('enter'); let k = null; try { k = localStorage.getItem('sideMini'); } catch { } if (k === '1' || k === null && matchMedia('(max-width: 1100px)').matches) c.add('mini'); })(document.documentElement.classList);
+  </script>
+  <script>addEventListener('pagereveal', e => { if (e.viewTransition) document.documentElement.classList.add('moved'); });</script>
 </head>
 
 <body>
@@ -832,59 +855,59 @@
       <p>Horus University</p>
     </div>
     <nav class="sidebar-nav">
-            <a href="{{ url_for('portal') }}" class="{{ 'active' if request.endpoint == 'portal' else '' }}">
+            <a data-ar="الرئيسية" href="{{ url_for('portal') }}" class="{{ 'active' if request.endpoint == 'portal' else '' }}">
         <i class="bi bi-house-door" style="color: var(--brand-accent);"></i> Dashboard
       </a>
       <div class="nav-label" style="margin-top:14px;">Create</div>
-      <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' else '' }}">
+      <a data-ar="خطاب جديد" href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' else '' }}">
         <i class="bi bi-file-earmark-plus"></i> New Document
       </a>
-      <a href="{{ url_for('ai_step1') }}"
+      <a data-ar="كتابة بالذكاء الاصطناعي" href="{{ url_for('ai_step1') }}"
         class="{{ 'active' if request.endpoint and request.endpoint.startswith('ai_') else '' }}">
         <i class="bi bi-stars"></i> AI Content Generator
       </a>
-      <a href="{{ url_for('index', pdf=1) }}">
+      <a data-ar="إعادة تنسيق تقرير PDF" href="{{ url_for('index', pdf=1) }}">
         <i class="bi bi-file-earmark-pdf"></i> Reformat PDF Report
       </a>
-      <a href="{{ url_for('stamp') }}" class="{{ 'active' if request.endpoint == 'stamp' else '' }}">
+      <a data-ar="ترقيم ملف ممسوح ضوئياً" href="{{ url_for('stamp') }}" class="{{ 'active' if request.endpoint == 'stamp' else '' }}">
         <i class="bi bi-upc-scan"></i> Number Scanned PDF
       </a>
-      <a href="{{ url_for('letter_templates') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'letter_templates' else '' }}">
+      <a data-ar="قوالب الخطابات" href="{{ url_for('letter_templates') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'letter_templates' else '' }}">
         <i class="bi bi-files"></i> Letter Templates
       </a>
       <div class="nav-label" style="margin-top:20px;">Follow up</div>
-      <a href="{{ url_for('documents') }}" class="{{ 'active' if request.endpoint == 'documents' else '' }}">
+      <a data-ar="سجل الخطابات" href="{{ url_for('documents') }}" class="{{ 'active' if request.endpoint == 'documents' else '' }}">
         <i class="bi bi-folder2-open"></i> {{ SYSTEM_OFFICE_CODE }} Document Manager
       </a>
-      <a href="{{ url_for('tracking') }}" class="{{ 'active' if request.endpoint == 'tracking' else '' }}">
+      <a data-ar="متابعة الردود" href="{{ url_for('tracking') }}" class="{{ 'active' if request.endpoint == 'tracking' else '' }}">
         <i class="bi bi-send-check"></i> Document Tracking
       </a>
-      <a href="{{ url_for('incoming') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'incoming' else '' }}">
+      <a data-ar="الوارد" href="{{ url_for('incoming') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'incoming' else '' }}">
         <i class="bi bi-inbox"></i> Incoming Letters
       </a>
-      <a href="{{ url_for('council_list') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('council') else '' }}">
+      <a data-ar="اجتماعات المجلس" href="{{ url_for('council_list') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('council') else '' }}">
         <i class="bi bi-easel2"></i> Council Meetings
       </a>
       <div class="nav-label" style="margin-top:20px;">Records</div>
-      <a href="{{ url_for('history') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'history' else '' }}">
+      <a data-ar="سجل العمليات" href="{{ url_for('history') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'history' else '' }}">
         <i class="bi bi-clock-history"></i> History
       </a>
-      <a href="{{ url_for('trash') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'trash' else '' }}">
+      <a data-ar="سلة المحذوفات" href="{{ url_for('trash') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'trash' else '' }}">
         <i class="bi bi-trash3"></i> Recycle Bin
       </a>
-      <a href="{{ url_for('reminders_page') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'reminders_page' else '' }}">
+      <a data-ar="تذكيرات الرد" href="{{ url_for('reminders_page') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'reminders_page' else '' }}">
         <i class="bi bi-bell"></i> Reply Reminders
       </a>
 
       <div class="nav-label" style="margin-top:20px;">Settings</div>
-      <a href="{{ url_for('contacts') }}" class="{{ 'active' if request.endpoint == 'contacts' else '' }}">
+      <a data-ar="جهات الاتصال" href="{{ url_for('contacts') }}" class="{{ 'active' if request.endpoint == 'contacts' else '' }}">
         <i class="bi bi-person-vcard"></i> Contacts
       </a>
-      <a href="{{ url_for('settings_page') }}" class="{{ 'active' if request.endpoint == 'settings_page' else '' }}">
+      <a data-ar="إعدادات الذكاء الاصطناعي" href="{{ url_for('settings_page') }}" class="{{ 'active' if request.endpoint == 'settings_page' else '' }}">
         <i class="bi bi-cpu"></i> AI Provider Settings
       </a>
       {% if is_super_admin %}
-      <a href="{{ url_for('users') }}" class="{{ 'active' if request.endpoint == 'users' else '' }}">
+      <a data-ar="إدارة المستخدمين" href="{{ url_for('users') }}" class="{{ 'active' if request.endpoint == 'users' else '' }}">
         <i class="bi bi-people"></i> User Management
       </a>
       {% endif %}
@@ -898,9 +921,6 @@
     (() => {
       const menu = document.getElementById('sideMenu'), nav = menu.querySelector('.sidebar-nav'), here = [...nav.querySelectorAll('a.active')].find(a => a.pathname === location.pathname);
       if (here && here.offsetTop + here.offsetHeight > nav.scrollTop + nav.clientHeight) nav.scrollTop = here.offsetTop - nav.clientHeight / 2;
-      const show = on => { menu.classList.toggle('open', on); document.getElementById('menuBtn').setAttribute('aria-expanded', on); };
-      document.addEventListener('click', e => { if (e.target.closest('#menuBtn')) show(!menu.classList.contains('open')); else if (!menu.contains(e.target)) show(false); });
-      document.addEventListener('keydown', e => { if (e.key === 'Escape') show(false); });
     })();
   </script>
 
@@ -913,6 +933,7 @@
 
       </div>
       <div style="display: flex; align-items: center; gap: 16px;">
+        <button type="button" class="find-btn" aria-label="بحث سريع" dir="rtl"><i class="bi bi-search" aria-hidden="true"></i><span>بحث سريع</span><kbd dir="ltr">Ctrl K</kbd></button>
         {% if session.get('user') %}
         <div style="text-align: right; line-height: 1.2;">
           <div style="font-size: 13px; font-weight: 600; color: var(--brand-navy);">{{ session.user.name }}</div>
@@ -971,6 +992,8 @@
       });
     }
   </script>
+  <dialog class="goto" id="goto" aria-label="بحث سريع" data-documents="{{ url_for('documents') }}"><input type="text" role="combobox" aria-expanded="true" aria-controls="goto-list" aria-label="اكتب اسم الصفحة أو الجهة" placeholder="اكتب اسم الصفحة أو الجهة أو موضوع خطاب" autocomplete="off"><ul id="goto-list" role="listbox"></ul></dialog>
+  <script src="{{ url_for('static', filename='js/ui.js') }}"></script>
   <script src="{{ url_for('static', filename='js/loading.js') }}"></script>
   <script>
     // Changing department opens the same service there: ask first when something typed here would be lost

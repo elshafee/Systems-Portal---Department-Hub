@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}{{ CURRENT_OFFICE.name }} — Horus University{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% macro tile(url, icon, name, hint, badge='', main=false) %}
+<a class="hub-tile{{ ' main' if main }}" href="{{ url }}"><i class="bi {{ icon }}" aria-hidden="true"></i><span><b>{{ name }}</b><small>{{ hint }}</small></span>{% if badge %}<em>{{ badge }}</em>{% endif %}</a>
+{% endmacro %}
+
+{% block content %}
+{% set look = council_design(CURRENT_OFFICE.code) %}
+<style>
+  .hub { direction: rtl; text-align: right; font-family: 'Cairo', 'DM Sans', sans-serif; --c: #{{ look.bar }}; --ct: #{{ look.bar_text }}; --soft: #{{ look.soft }}; }
+  .hub-head { display: flex; justify-content: space-between; align-items: center; gap: 16px 28px; flex-wrap: wrap; background: var(--c); color: var(--ct); border-radius: 14px; padding: 20px 24px; margin-bottom: 16px; }
+  .hub-head h1 { font-size: 24px; font-weight: 700; margin: 0; line-height: 1.5; } .hub-head p { margin: 0; font-size: 14px; }
+  .hub-find { display: flex; flex: 0 1 380px; min-width: 240px; } .hub-find input { flex: 1; min-width: 0; min-height: 44px; border: 0; border-radius: 0 8px 8px 0; padding: 0 14px; font: inherit; font-size: 15px; }
+  .hub-find button { border: 0; border-radius: 8px 0 0 8px; background: #fff; color: #0A1128; padding: 0 16px; border-right: 1px solid #d5d3e0; font-size: 17px; }
+  .hub-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 26px; }
+  .hub-now a { background: #fff; border: 1px solid #dfe3e8; border-radius: 10px; padding: 12px 16px; color: #0A1128; text-decoration: none; display: flex; align-items: baseline; gap: 10px; }
+  .hub-now b { font-size: 25px; line-height: 1.2; } .hub-now span { font-size: 14px; color: #475569; } .hub-now .due { border-color: #d99a00; background: #fffaeb; }
+  .hub h2 { font-size: 17px; font-weight: 700; color: #0A1128; margin: 0 0 10px; }
+  .hub-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 10px; margin-bottom: 26px; }
+  .hub-tile { display: flex; align-items: center; gap: 14px; min-height: 76px; background: #fff; border: 1px solid #dfe3e8; border-radius: 10px; padding: 12px 16px; color: #0A1128; text-decoration: none; }
+  .hub-tile > i { font-size: 21px; width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--soft); color: #0A1128; }
+  .hub-tile span { flex: 1; min-width: 0; } .hub-tile b { display: block; font-size: 15.5px; } .hub-tile small { display: block; font-size: 13px; color: #475569; line-height: 1.5; }
+  .hub-tile em { font-style: normal; font-weight: 700; font-size: 13px; background: var(--c); color: var(--ct); border-radius: 12px; padding: 2px 10px; white-space: nowrap; }
+  .hub-tile.main { background: var(--c); border-color: var(--c); color: var(--ct); } .hub-tile.main small { color: inherit; } .hub-tile.main > i { background: #fff; }
+  .hub-tile:hover, .hub-now a:hover { border-color: var(--c); box-shadow: 0 4px 14px rgba(15, 39, 68, .12); color: #0A1128; } .hub-tile.main:hover { color: var(--ct); }
+  .hub a:focus-visible, .hub button:focus-visible, .hub input:focus-visible { outline: 3px solid #C29532; outline-offset: 2px; }
+</style>
+
+<div class="hub">
+  <div class="hub-head">
+    <div><h1>{{ CURRENT_OFFICE.name }}</h1><p>{{ CURRENT_OFFICE.manager_title }}</p></div>
+    <form class="hub-find" action="{{ url_for('documents') }}" role="search"><input type="search" name="find" aria-label="بحث في سجل الخطابات" placeholder="ابحث برقم الخطاب أو موضوعه"><button aria-label="بحث"><i class="bi bi-search"></i></button></form>
+  </div>
+
+  {% set mine = office_stats[CURRENT_OFFICE.code] %}
+  <div class="hub-now">
+    <a href="{{ url_for('tracking') }}" class="{{ 'due' if mine.awaiting }}"><b>{{ mine.awaiting }}</b><span>خطابات بانتظار الرد</span></a>
+    <a href="{{ url_for('incoming') }}" class="{{ 'due' if waiting.incoming }}"><b>{{ waiting.incoming }}</b><span>وارد لم ينتهِ</span></a>
+    <a href="{{ url_for('documents') }}"><b>{{ mine.total_docs }}</b><span>خطابات في السجل</span></a>
+    {% if meeting %}<a href="{{ url_for('council_present' if meeting.status == 'live' else 'council_edit', meeting_id=meeting.id) }}" class="{{ 'due' if meeting.status == 'live' }}"><b>{{ meeting.meeting_date.strftime('%d/%m') }}</b><span>{{ 'الجلسة جارية الآن' if meeting.status == 'live' else 'الاجتماع القادم' }}: المجلس رقم {{ meeting.number }}</span></a>{% endif %}
+  </div>
+
+  <h2>إنشاء مستند</h2>
+  <div class="hub-tiles">
+    {{ tile(url_for('index'), 'bi-file-earmark-plus', 'خطاب جديد', 'كتابة خطاب وترقيمه', main=true) }}
+    {{ tile(url_for('ai_step1'), 'bi-stars', 'كتابة بالذكاء الاصطناعي', 'اكتب الفكرة ويصوغ النظام الخطاب') }}
+    {{ tile(url_for('letter_templates'), 'bi-files', 'قوالب الخطابات', 'ابدأ من خطاب جاهز') }}
+    {{ tile(url_for('stamp'), 'bi-upc-scan', 'ترقيم ملف ممسوح ضوئياً', 'وضع الرقم على ملف PDF') }}
+    {{ tile(url_for('index', pdf=1), 'bi-file-earmark-pdf', 'إعادة تنسيق تقرير PDF', 'تحويله إلى نموذج الجهة') }}
+  </div>
+
+  <h2>متابعة العمل</h2>
+  <div class="hub-tiles">
+    {{ tile(url_for('council_list'), 'bi-easel2', 'اجتماعات المجلس', 'الموضوعات والدعوات والتصويت والمحضر', 'جارية الآن' if meeting and meeting.status == 'live' else '') }}
+    {{ tile(url_for('documents'), 'bi-folder2-open', 'سجل الخطابات', 'فتح الخطابات وتعديلها وتنزيلها') }}
+    {{ tile(url_for('tracking'), 'bi-send-check', 'متابعة الردود', 'ما أُرسل وما ينتظر الرد', mine.awaiting or '') }}
+    {{ tile(url_for('incoming'), 'bi-inbox', 'الوارد', 'تسجيل الخطابات الواردة والرد عليها', waiting.incoming or '') }}
+    {{ tile(url_for('contacts'), 'bi-person-vcard', 'جهات الاتصال', 'الأسماء والوظائف المتكررة') }}
+    {{ tile(url_for('reminders_page'), 'bi-bell', 'تذكيرات الرد', 'رسائل التذكير بالمواعيد') }}
+    {{ tile(url_for('history'), 'bi-clock-history', 'سجل العمليات', 'من فعل ماذا ومتى') }}
+    {{ tile(url_for('trash'), 'bi-trash3', 'سلة المحذوفات', 'استعادة ما حُذف') }}
+  </div>
+
+  {% if USER_OFFICES|length > 1 %}
+  <h2>كل الجهات معاً</h2>
+  <div class="hub-tiles">
+    {{ tile(url_for('documents', office='ALL'), 'bi-collection', 'سجل كل الجهات', 'خطابات جميع الجهات في جدول واحد') }}
+    {{ tile(url_for('tracking', office='ALL'), 'bi-journal-check', 'متابعة كل الجهات', 'الردود والمهل لجميع الجهات') }}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
