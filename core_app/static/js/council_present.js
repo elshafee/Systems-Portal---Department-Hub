@@ -96,12 +96,12 @@
     if (clockTopic !== (on ? t?.id : null)) { clockTopic = on ? t?.id : null; clockFrom = Date.now(); } tickClock();
     if (!$('people').contains(document.activeElement)) $('people').replaceChildren(...d.members.map(p => {
       const li = el('li'), name = el('span'), s = el('select');
-      name.append(el('i', 'dot' + (p.online ? ' on' : '')), p.name + (t?.voting === 'open' && p.voted ? ' ✓' : ''));
-      name.title = p.online ? 'مسجل من جهازه' : 'لم ينضم بعد';
+      name.append(el('i', 'dot' + (p.here ? ' on' : p.online ? ' away' : '')), p.name + (t?.voting === 'open' && p.voted ? ' ✓' : ''));
+      name.title = p.here ? 'متصل الآن' : p.online ? 'أغلق الصفحة، ويمكنه العودة وحده' : 'لم ينضم بعد';
       [['', '—'], ['present', 'حاضر'], ['absent', 'غائب'], ['excused', 'معتذر']].forEach(([k, x]) => s.append(new Option(x, k)));
       s.value = p.attendance; s.setAttribute('aria-label', 'حضور ' + p.name); s.onchange = () => { s.blur(); act('attendance', { member: p.id, value: s.value }); };
       li.append(name);
-      if (p.online) { const r = button('تحرير', 'btn-sm btn-link p-0', () => confirm('إلغاء تسجيل هذا الاسم من جهازه ليختاره من جهاز آخر؟') && act('release', { member: p.id })); r.style.fontSize = '12px'; li.append(r); }
+      if (p.online) { const r = button('تحرير', 'btn-sm btn-link p-0', () => confirm('إلغاء تسجيل هذا الاسم من جهازه؟ لا تحتاج إلى ذلك ليعود العضو، فهو يعود وحده.') && act('release', { member: p.id })); r.style.fontSize = '12px'; li.append(r); }
       li.append(s); return li;
     }));
     if (!d.members.length) $('people').replaceChildren(el('li', 'hint', 'أضف الأعضاء من صفحة التحضير.'));

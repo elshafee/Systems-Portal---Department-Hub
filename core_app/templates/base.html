@@ -199,6 +199,12 @@
       align-items: center;
     }
 
+    .offices { display: flex; gap: 6px; padding: 8px 32px; background: #fff; border-bottom: 1px solid var(--brand-border); overflow-x: auto; scrollbar-width: thin; font-family: 'Cairo', 'DM Sans', sans-serif; }
+    .offices a { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 16px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #0A1128; font-size: 14.5px; font-weight: 600; text-decoration: none; }
+    .offices a:hover { background: #f1f5f9; } .offices .office:hover { border-color: var(--c); }
+    .offices .office.on { background: var(--c); border-color: var(--c); color: var(--ct); } .offices .home { margin-left: 10px; } .offices .home.on { border-color: #0A1128; box-shadow: inset 0 -3px #C29532; }
+    .offices a:focus-visible { outline: 3px solid #C29532; outline-offset: 1px; }
+
     .topbar-title {
       font-size: 20px;
       font-weight: 700;
@@ -733,6 +739,7 @@
         gap: 10px;
         padding: 12px 16px;
       }
+      .offices { padding: 8px 16px; }
       .topbar > * {
         flex-wrap: wrap;
         min-width: 0;
@@ -825,10 +832,10 @@
       <p>Horus University</p>
     </div>
     <nav class="sidebar-nav">
-      <div class="nav-label">Menu</div>
-      <a href="{{ url_for('portal') }}" class="{{ 'active' if request.endpoint == 'portal' else '' }}" style="background: rgba(194, 149, 50, 0.12); color: #f6d892; border-left: 4px solid var(--brand-accent); margin-bottom: 8px;">
-        <i class="bi bi-grid-1x2-fill" style="color: var(--brand-accent);"></i> Systems Portal
+            <a href="{{ url_for('portal') }}" class="{{ 'active' if request.endpoint == 'portal' else '' }}">
+        <i class="bi bi-house-door" style="color: var(--brand-accent);"></i> Dashboard
       </a>
+      <div class="nav-label" style="margin-top:14px;">Create</div>
       <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' else '' }}">
         <i class="bi bi-file-earmark-plus"></i> New Document
       </a>
@@ -842,6 +849,10 @@
       <a href="{{ url_for('stamp') }}" class="{{ 'active' if request.endpoint == 'stamp' else '' }}">
         <i class="bi bi-upc-scan"></i> Number Scanned PDF
       </a>
+      <a href="{{ url_for('letter_templates') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'letter_templates' else '' }}">
+        <i class="bi bi-files"></i> Letter Templates
+      </a>
+      <div class="nav-label" style="margin-top:20px;">Follow up</div>
       <a href="{{ url_for('documents') }}" class="{{ 'active' if request.endpoint == 'documents' else '' }}">
         <i class="bi bi-folder2-open"></i> {{ SYSTEM_OFFICE_CODE }} Document Manager
       </a>
@@ -853,9 +864,6 @@
       </a>
       <a href="{{ url_for('council_list') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('council') else '' }}">
         <i class="bi bi-easel2"></i> Council Meetings
-      </a>
-      <a href="{{ url_for('letter_templates') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'letter_templates' else '' }}">
-        <i class="bi bi-files"></i> Letter Templates
       </a>
       <div class="nav-label" style="margin-top:20px;">Records</div>
       <a href="{{ url_for('history') }}" class="{{ 'active' if request.endpoint and request.endpoint== 'history' else '' }}">
@@ -880,14 +888,6 @@
         <i class="bi bi-people"></i> User Management
       </a>
       {% endif %}
-
-      <div class="nav-label" style="margin-top:20px;">Departments</div>
-      {% for code, off in USER_OFFICES.items() %}
-      <a href="{{ url_for('switch_office', office_code=code) }}" class="{{ 'active' if SYSTEM_OFFICE_CODE == code else '' }}" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; padding: 8px 12px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 500; {% if SYSTEM_OFFICE_CODE == code %}background: {{ off.color }}20; color: {{ off.color }}; border: 1px solid {{ off.color }}50;{% endif %}">
-        <span class="text-truncate" style="max-width: 140px;"><i class="bi {{ off.icon }}"></i> {{ off.name }}</span>
-        <span class="badge" style="background: {{ off.color }}; color: #fff; font-size: 10px; padding: 3px 6px; border-radius: 4px;">{{ code }}</span>
-      </a>
-      {% endfor %}
     </nav>
     <div class="sidebar-footer">
       Version 1.0 &nbsp;·&nbsp; {{ SYSTEM_OFFICE_CODE }} &copy; A.Elshafee
@@ -911,40 +911,6 @@
         <button type="button" class="menu-btn" id="menuBtn" aria-label="Menu" aria-controls="sideMenu" aria-expanded="false"><i class="bi bi-list"></i></button>
         <p class="topbar-title" style="margin-bottom:0;">{% block page_title %}{{ CURRENT_OFFICE.name }}{% endblock %}</p>
 
-        <!-- Quick Systems Portal Button -->
-        <a href="{{ url_for('portal') }}" class="btn btn-sm" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 20px; padding: 5px 13px; font-size: 12px; font-weight: 700; color: var(--brand-navy); display: inline-flex; align-items: center; gap: 6px;">
-          <i class="bi bi-grid-1x2-fill" style="color: var(--brand-accent);"></i>
-          <span>بوابة الأنظمة (Portal)</span>
-        </a>
-
-        <!-- Interactive Department Dropdown -->
-        {% if USER_OFFICES | length > 1 %}
-        <div class="dropdown">
-          <button class="btn btn-sm dropdown-toggle" type="button" id="officeDropdown" data-bs-toggle="dropdown" aria-expanded="false" style="background: {{ CURRENT_OFFICE.color }}18; color: {{ CURRENT_OFFICE.color }}; border: 1px solid {{ CURRENT_OFFICE.color }}45; font-weight: 600; border-radius: 20px; padding: 5px 14px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px;">
-            <i class="bi {{ CURRENT_OFFICE.icon }}"></i>
-            <span>{{ CURRENT_OFFICE.name }} ({{ CURRENT_OFFICE.code }})</span>
-          </button>
-          <ul class="dropdown-menu shadow border-0" aria-labelledby="officeDropdown" style="min-width: 260px; border-radius: 12px; padding: 8px;">
-            <li class="dropdown-header text-uppercase" style="font-size: 11px; letter-spacing: 0.5px; font-weight: 700; color: #888;">Select Active Office</li>
-            {% for code, off in USER_OFFICES.items() %}
-            <li>
-              <a class="dropdown-item d-flex align-items-center justify-content-between py-2 rounded-2 {% if SYSTEM_OFFICE_CODE == code %}active{% endif %}" href="{{ url_for('switch_office', office_code=code) }}" style="font-size: 13px; font-weight: 500;">
-                <span class="d-flex align-items-center gap-2">
-                  <i class="bi {{ off.icon }}" style="color: {{ off.color }}; font-size: 15px;"></i>
-                  <span>{{ off.name }}</span>
-                </span>
-                <span class="badge" style="background: {{ off.color }}; color: #fff; font-size: 10px;">{{ code }}</span>
-              </a>
-            </li>
-            {% endfor %}
-          </ul>
-        </div>
-        {% else %}
-        <div style="background: {{ CURRENT_OFFICE.color }}18; color: {{ CURRENT_OFFICE.color }}; border: 1px solid {{ CURRENT_OFFICE.color }}45; font-weight: 600; border-radius: 20px; padding: 5px 14px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px;">
-          <i class="bi {{ CURRENT_OFFICE.icon }}"></i>
-          <span>{{ CURRENT_OFFICE.name }} ({{ CURRENT_OFFICE.code }})</span>
-        </div>
-        {% endif %}
       </div>
       <div style="display: flex; align-items: center; gap: 16px;">
         {% if session.get('user') %}
@@ -957,11 +923,17 @@
           <i class="bi bi-box-arrow-right"></i> Logout
         </a>
         {% endif %}
-        <a href="{{ url_for('documents') }}" class="btn-primary-custom" style="font-size:13px;padding:8px 18px;">
-          <i class="bi bi-table"></i> View History
-        </a>
       </div>
     </div>
+
+    {% if session.get('user') and USER_OFFICES %}
+    <nav class="offices" aria-label="الجهة" dir="rtl">
+      <a class="home{{ ' on' if request.endpoint == 'portal' }}" href="{{ url_for('portal') }}"><i class="bi bi-house-door" aria-hidden="true"></i> الرئيسية</a>
+      {% for code, off in USER_OFFICES.items() %}{% set d = council_design(code) %}
+      <a class="office{{ ' on' if SYSTEM_OFFICE_CODE == code }}" style="--c:#{{ d.bar }};--ct:#{{ d.bar_text }}" href="{{ url_for('switch_office', office_code=code) }}"{% if SYSTEM_OFFICE_CODE == code %} aria-current="true"{% endif %}><i class="bi {{ off.icon }}" aria-hidden="true"></i> {{ off.name }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
 
     <div class="content-area">
       <!-- Flash messages -->
@@ -1000,6 +972,16 @@
     }
   </script>
   <script src="{{ url_for('static', filename='js/loading.js') }}"></script>
+  <script>
+    // Changing department opens the same service there: ask first when something typed here would be lost
+    (() => {
+      let typed = false;
+      document.addEventListener('input', e => { if (e.isTrusted && e.target.closest('.content-area') && (e.target.isContentEditable || e.target.closest('form[method="post" i]'))) typed = true; });
+      document.addEventListener('submit', () => { typed = false; });
+      document.addEventListener('click', e => { if (typed && e.target.closest('.offices a') && !confirm('لم تحفظ ما كتبته في هذه الصفحة. هل تريد المتابعة وفقدانه؟')) { e.preventDefault(); e.stopPropagation(); } }, true);
+      document.querySelector('.offices .on.office')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    })();
+  </script>
   <!-- A menu page is fetched while the mouse rests on its link, so that it opens at once -->
   <script type="speculationrules">{"prefetch":[{"where":{"and":[{"selector_matches":".sidebar-nav a"},{"not":{"href_matches":"/switch_office/*"}}]},"eagerness":"moderate"}]}</script>
   {% block scripts %}{% endblock %}

@@ -22,7 +22,7 @@ KINDS = ("invite", "update", "remind", "minutes")
 
 
 def register(app, h, k):
-    """k: the helpers of council.py (staff_meeting, bad, load, clean, numbers, base_address)."""
+    """k: the helpers of council.py (staff_meeting, bad, load, clean, numbers, base_address, can_enter, keep_seat)."""
     login_required = h.login_required
 
     def settings(m):
@@ -227,24 +227,18 @@ def register(app, h, k):
             abort(404)
         return i, p, m
 
-    def can_enter(m):
-        return m.status == "live" or (m.status == "draft" and m.meeting_date == (datetime.utcnow() + timedelta(hours=2)).date())
-
     @app.route("/i/<token>", methods=["GET", "POST"])
     def council_invitation(token):
         if token == "preview":
             return "<!doctype html><meta charset=utf-8><p dir=rtl>هذه رسالة تجربة. يعمل الرابط في رسائل الأعضاء.</p>"
         i, p, m = mine_or_404(token)
         if request.method == "POST":
-            if request.form.get("enter") and can_enter(m):
+            if request.form.get("enter") and k.can_enter(m):
                 # The personal link proves who this is, so it also frees the name from an older device
-                p.device_key = secrets.token_urlsafe(16)
+                p.device_key, p.seen_at = secrets.token_urlsafe(16), datetime.utcnow()
                 if m.status == "live":
                     p.attendance = "present"
-                rooms = dict(session.get("council") or {})
-                rooms.pop(str(m.id), None)
-                rooms[str(m.id)] = [p.id, p.device_key]
-                session["council"] = dict(list(rooms.items())[-10:])
+                k.keep_seat(m, [p.id, p.device_key])
                 db.session.commit()
                 return redirect(url_for("council_room", token=m.token))
             if request.form.get("reply") in ("yes", "no") and m.status != "closed":
@@ -259,7 +253,7 @@ def register(app, h, k):
         s, number = settings(m), k.numbers(m)
         topics = [(number[t.id], t.section, t.title) for t in m.topics if t.id in number and not t.skipped] if s["agenda"] and m.status != "closed" else []
         page = app.make_response(render_template(
-            "council_invitation.html", i=i, p=p, m=m, title=title(m), place=s["place"], time=time_text(m), topics=topics, enter=can_enter(m),
+            "council_invitation.html", i=i, p=p, m=m, title=title(m), place=s["place"], time=time_text(m), topics=topics, enter=k.can_enter(m),
             day=f"{minutes.DAYS[m.meeting_date.weekday()]} {minutes.day_text(m.meeting_date)}", clock=clock_of(m), picked=request.args.get("r")))
         page.headers.update({"X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
         return page

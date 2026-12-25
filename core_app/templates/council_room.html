@@ -17,7 +17,7 @@
     screen: SCREEN, fileUrl: id => `${BASE}/file/${id}`, qr: {{ (url_for('council_qr', meeting_id=m.id) if screen else none)|tojson }},
     lib: {% include "_council_lib.html" %} });
   const box = document.getElementById('me'), $ = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-  let failures = 0, meKey = '', busy = false, timer;
+  let failures = 0, meKey = '', busy = false, entered = false, timer;
   const send = async (path, body) => {
     const r = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
@@ -26,15 +26,18 @@
   };
   function drawMe(s, error) {
     if (!box) return;
-    const t = s.topic, key = JSON.stringify([s.status, s.me, s.names, t?.id, t?.voting, error]);
+    if (!s.me && s.names?.length) { meKey = ''; return drawEntry(s, error); }
+    const t = s.topic, key = JSON.stringify([s.status, s.me, t?.id, t?.voting, error]);
     if (key === meKey) return;
-    const typing = box.querySelector('select')?.value; meKey = key;
-    box.hidden = s.status !== 'live'; box.replaceChildren();
+    meKey = key; entry = null;
+    box.hidden = !s.me; box.replaceChildren();
     if (box.hidden) return;
-    if (s.me) {
-      const who = $('div', 'who'), out = $('button', '', 'ليس أنت؟'); out.type = 'button';
+    if (s.me.name) remember(s.me.name);
+    {
+      const who = $('div', 'who'), out = $('button', '', 'تغيير الاسم'); out.type = 'button';
       out.onclick = async () => { const done = Loading.start(out); try { await send('/join', { leave: true }); } catch {} await tick(); done(); };
-      who.append($('span', '', s.me.name), out); box.append(who);
+      who.append($('span', '', `✓ ${s.me.name}`), out); box.append(who);
+      if (s.status === 'draft') box.append($('p', '', 'سجلنا دخولك. تبدأ الجلسة هنا تلقائياً.'));
       if (t?.voting === 'open' && s.me.can_vote) {
         const c = $('div', 'choices');
         for (const [k, name] of [['yes', 'موافق'], ['no', 'غير موافق'], ['abstain', 'ممتنع']]) {
@@ -48,15 +51,59 @@
         }
         box.append(c, $('p', '', s.me.choice ? 'سُجل صوتك. يمكنك تغييره حتى إغلاق التصويت.' : 'اختر صوتك.'));
       } else if (t?.voting === 'closed' && s.me.choice) box.append($('p', '', 'أُغلق التصويت، وصوتك مسجل.'));
-    } else if (s.names?.length) {
-      const pick = $('select'); pick.setAttribute('aria-label', 'اسمك'); pick.append(new Option('اختر اسمك لتسجيل الحضور والتصويت', ''));
-      s.names.forEach(n => { const o = new Option(n.name + (n.taken ? ' (مسجل على جهاز آخر)' : ''), n.id); o.disabled = n.taken; pick.append(o); });
-      if (typing) pick.value = typing;
-      const go = $('button', 'go', 'تأكيد'); go.type = 'button';
-      go.onclick = async () => { if (!pick.value) return pick.focus(); go.disabled = true; const done = Loading.start(go); try { await send('/join', { member: +pick.value }); await tick(); } catch (e) { meKey = ''; drawMe(s, e.message); } done(); go.disabled = false; };
-      box.append(pick, go);
-    } else box.hidden = true;
+    }
     if (error) box.append($('p', 'err', error));
+  }
+
+  // Coming in: one box for the name or the e-mail address, the names under it, one tap to come back
+  let entry = null;
+  const remember = name => { try { localStorage.setItem('council-name', name); } catch {} };
+  const known = () => { try { return localStorage.getItem('council-name') || ''; } catch { return ''; } };
+  const plain = x => x.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+  async function enter(body, button) {
+    if (busy) return; busy = true; const done = Loading.start(button); let error = '';
+    try { await send('/join', body); } catch (e) { error = e.message; }
+    done(); busy = false; await tick();
+    if (error && entry) { entry.error.textContent = error; entry.error.hidden = false; }
+  }
+  function drawEntry(s, error) {
+    box.hidden = false;
+    if (!entry) {
+      const form = $('form', 'entry'), label = $('label', '', ''), row = $('div', 'row'), input = $('input'), go = $('button', 'go', 'دخول');
+      input.id = 'who'; input.name = 'who'; input.autocomplete = 'email'; input.setAttribute('autocapitalize', 'off'); input.spellcheck = false; label.htmlFor = 'who';
+      const back = $('div', 'back'), names = $('div', 'names'), err = $('p', 'err'); err.hidden = true; err.setAttribute('role', 'alert');
+      row.append(input, go); form.append(back, label, row, err, names); box.replaceChildren(form);
+      entry = { input, label, back, names, error: err, key: '' };
+      input.oninput = () => { err.hidden = true; entry.key = ''; list(entry.s); };
+      form.onsubmit = e => {
+        e.preventDefault(); const text = input.value.trim(), hits = found(entry.s);
+        if (text.includes('@')) return enter({ email: text }, go);
+        const exact = hits.filter(n => plain(n.name) === plain(text)), one = exact.length === 1 ? exact[0] : hits.length === 1 ? hits[0] : null;
+        if (text && one) return enter({ member: one.id }, go);
+        err.textContent = !text ? 'اكتب اسمك أو اختره من القائمة.' : hits.length ? 'اختر اسمك من القائمة.' : 'لم نجد هذا الاسم. جرّب جزءاً من الاسم.'; err.hidden = false; input.focus();
+      };
+    }
+    entry.s = s; list(s);
+    if (error) { entry.error.textContent = error; entry.error.hidden = false; }
+  }
+  const found = s => { const words = plain(entry.input.value).split(' ').filter(Boolean); return entry.input.value.includes('@') ? [] : s.names.filter(n => words.every(w => plain(n.name).includes(w))); };
+  function list(s) {
+    const key = JSON.stringify([s.names, s.was, s.emails]);
+    if (key === entry.key) return;
+    entry.key = key;
+    entry.label.textContent = s.emails ? 'اكتب اسمك أو بريدك الإلكتروني للحضور والتصويت' : 'اكتب اسمك أو اختره للحضور والتصويت';
+    entry.input.placeholder = s.emails ? 'الاسم أو البريد' : 'الاسم';
+    const mine = s.names.find(n => n.id === s.was) || s.names.find(n => n.name === known());
+    entry.back.replaceChildren();
+    if (mine) {
+      const b = $('button', 'go', `الدخول باسم ${mine.name}`); b.type = 'button'; b.onclick = () => enter({ member: mine.id }, b); entry.back.append(b);
+      if (mine.id === s.was && mine.taken) entry.back.append($('p', '', 'اسمك مفتوح على جهاز آخر. اضغط لتنتقل إلى هذا الجهاز.'));
+    }
+    entry.names.replaceChildren(...found(s).filter(n => n !== mine || entry.input.value).map(n => {
+      const b = $('button', '', n.name); b.type = 'button'; b.onclick = () => enter({ member: n.id }, b);
+      if (n.taken) b.append($('small', '', 'متصل من جهاز آخر'));
+      return b;
+    }));
   }
   async function tick() {
     clearTimeout(timer);
@@ -65,10 +112,12 @@
       if (r.status === 404) { document.getElementById('offline').textContent = 'تغيّر رابط الاجتماع. امسح الرمز الجديد من الشاشة.'; document.getElementById('offline').hidden = false; if (!SCREEN) return; }
       if (!r.ok) throw new Error(r.status);
       const s = await r.json(); failures = 0; document.getElementById('offline').hidden = true;
-      view.render(s); drawMe(s);
+      entered = !!s.me; view.render(s); drawMe(s);
     } catch (e) { if (++failures > 2) document.getElementById('offline').hidden = false; }
     timer = setTimeout(tick, document.hidden ? 15000 : Math.min(2000 * (1 + failures), 10000));
   }
+  // Closing the page frees the name at once for another device; coming back to this one needs nothing
+  if (!SCREEN) addEventListener('pagehide', () => { if (entered) fetch(BASE + '/join', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{"away":true}' }).catch(() => {}); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   tick();
   {% if screen %}

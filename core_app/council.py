@@ -7,6 +7,10 @@ Who can do what
   - members in the room: open the meeting's own address (or QR code), see what is being presented and
     its attachment, and vote after choosing their name. No account is needed, and the address shows
     nothing before the session starts or after it ends.
+
+A member's name belongs to one device at a time. The device remembers it for a month, so closing the page
+changes nothing. When that device has gone quiet the name can be chosen again from any other one, and the
+member's own e-mail address takes it over at once. Nobody has to release it by hand.
 """
 import calendar
 import json
@@ -17,7 +21,8 @@ import uuid
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
-from flask import abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask import after_this_request, abort, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
+from itsdangerous import BadSignature, URLSafeSerializer
 from sqlalchemy.exc import IntegrityError
 
 import activity
@@ -32,6 +37,7 @@ from services.signatures import clean_signers, qr_png
 MONTHS = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
 CHOICES = ("yes", "no", "abstain")
 OUTCOMES = ("", "accepted", "rejected", "deferred")
+AWAY = timedelta(seconds=90)      # a hidden page still asks about once a minute
 ATTENDANCE = ("", "present", "absent", "excused")
 NAMES = {"CSED": "مجلس لجنة قطاع شئون خدمة المجتمع وتنمية البيئة"}
 
@@ -612,9 +618,41 @@ def register(app, h):
         return back
 
     # ── Presenting ───────────────────────────────────────────────────────────
+    signed = URLSafeSerializer(app.secret_key, salt="council-seat")
+
+    def seats():
+        """{meeting: [member, key]} kept by this device in its own cookie, which outlives the browser window."""
+        if "seats" not in g:
+            try:
+                kept = signed.loads(request.cookies.get("council_seat", ""))
+            except BadSignature:
+                kept = session.get("council")        # taken before this cookie existed
+            g.seats = dict(kept) if isinstance(kept, dict) else {}
+        return g.seats
+
+    def keep_seat(m, seat):
+        kept = seats()
+        kept.pop(str(m.id), None)
+        if seat:
+            kept[str(m.id)] = seat
+        session.pop("council", None)
+        g.seats = dict(list(kept.items())[-10:])
+
+        @after_this_request
+        def write(response):
+            response.set_cookie("council_seat", signed.dumps(g.seats), max_age=30 * 86400, httponly=True, samesite="Lax", secure=vercel or request.is_secure)
+            return response
+
+    def is_here(p):
+        """The device that holds this name is still following the session."""
+        return bool(p.device_key and p.seen_at and datetime.utcnow() - p.seen_at < AWAY)
+
+    def can_enter(m):
+        return m.status == "live" or (m.status == "draft" and m.meeting_date == (datetime.utcnow() + timedelta(hours=2)).date())
+
     def member_of(m):
         """The member this device answers for, or None."""
-        mine = (session.get("council") or {}).get(str(m.id))
+        mine = seats().get(str(m.id))
         if not mine:
             return None
         p = db.session.get(CouncilMember, mine[0])
@@ -650,7 +688,7 @@ def register(app, h):
         number = numbers(m)
         return {"room": room_json(m), "topics": [topic_json(t, number.get(t.id)) for t in m.topics],
                 "members": [{"id": p.id, "name": p.name, "can_vote": p.can_vote, "attendance": p.attendance,
-                             "online": bool(p.device_key), "voted": p.id in voted} for p in m.members]}
+                             "online": bool(p.device_key), "here": is_here(p), "voted": p.id in voted} for p in m.members]}
 
     def base_address():
         base = (os.environ.get("PUBLIC_BASE_URL") or request.host_url).rstrip("/")
@@ -781,39 +819,65 @@ def register(app, h):
         if me:
             vote = CouncilVote.query.filter_by(topic_id=out["topic"]["id"], member_id=me.id).first() if out["topic"] else None
             out["me"] = {"name": me.name, "can_vote": me.can_vote, "choice": vote.choice if vote else None}
-        elif m.status == "live":
-            out["names"] = [{"id": p.id, "name": p.name, "taken": bool(p.device_key)} for p in m.members]
+        elif can_enter(m):
+            out["names"] = [{"id": p.id, "name": p.name, "taken": is_here(p)} for p in m.members]
+            before = seats().get(str(m.id))          # this device had a name, now used elsewhere or released
+            out["was"] = next((p.id for p in m.members if before and p.id == before[0]), None)
+            out["emails"] = db.session.query(CouncilInvitation.id).join(CouncilMember, CouncilMember.id == CouncilInvitation.member_id).filter(
+                CouncilMember.meeting_id == m.id, CouncilInvitation.email != "").first() is not None
         r = jsonify(out)
+        if me and (not me.seen_at or datetime.utcnow() - me.seen_at > timedelta(seconds=20)):
+            CouncilMember.query.filter_by(id=me.id, device_key=me.device_key).update({"seen_at": datetime.utcnow()}, synchronize_session=False)
+            db.session.commit()
         r.headers["Cache-Control"] = "no-store"
         return r
 
     @app.route("/c/<token>/join", methods=["POST"])
     def council_join(token):
         m, d = room_or_404(token), request.get_json(silent=True) or {}
-        if m.status != "live":
-            return bad("الجلسة لم تبدأ بعد.", 409)
-        mine = dict(session.get("council") or {})
+        me = member_of(m)
+        if d.get("away"):                            # the page was closed: the name can be used from another device
+            if me:
+                me.seen_at = None
+                db.session.commit()
+            return jsonify(ok=True)
         if d.get("leave"):
-            me = member_of(m)
             if me:
                 me.device_key = None
                 db.session.commit()
-            mine.pop(str(m.id), None)
-            session["council"] = mine
+            keep_seat(m, None)
             return jsonify(ok=True)
-        if member_of(m):
+        if not can_enter(m):
+            return bad("انتهت الجلسة." if m.status == "closed" else "الجلسة لم تبدأ بعد.", 409)
+        if me:
             return bad("هذا الجهاز مسجل باسم عضو بالفعل.", 409)
-        key = secrets.token_urlsafe(16)
+        by_email = d.get("email") is not None
+        if by_email:
+            address = council_invites.mail.clean_email(d["email"])
+            found = CouncilMember.query.join(CouncilInvitation, CouncilInvitation.member_id == CouncilMember.id).filter(
+                CouncilMember.meeting_id == m.id, CouncilInvitation.email == address).limit(2).all() if address else []
+            if len(found) != 1:
+                return bad("هذا البريد غير مسجل لأحد الأعضاء. اختر اسمك من القائمة." if address else "البريد غير صحيح.", 404)
+            p = found[0]
+        else:
+            p = next((p for p in m.members if p.id == d.get("member")), None)
+            if not p:
+                return bad("اختر اسمك من القائمة.")
+        before = seats().get(str(m.id))
+        if is_here(p) and not by_email and not (before and before[0] == p.id):
+            return bad("هذا الاسم مفتوح الآن على جهاز آخر. أغلق الصفحة هناك، أو اكتب بريدك الإلكتروني لتنتقل إلى هذا الجهاز.", 409)
+        key, held = secrets.token_urlsafe(16), p.device_key
         # Taken in one statement, so two phones can never hold the same name
-        taken = CouncilMember.query.filter_by(id=d.get("member") if isinstance(d.get("member"), int) else 0, meeting_id=m.id, device_key=None).update(
-            {"device_key": key}, synchronize_session=False)
+        taken = CouncilMember.query.filter_by(id=p.id, meeting_id=m.id, device_key=held).update(
+            {"device_key": key, "seen_at": datetime.utcnow()}, synchronize_session=False)
         if not taken:
             db.session.rollback()
-            return bad("هذا الاسم مستخدم على جهاز آخر. اطلب من مدير الجلسة تحريره.", 409)
-        CouncilMember.query.filter_by(id=d["member"], attendance="").update({"attendance": "present"}, synchronize_session=False)
+            return bad("اختار جهاز آخر هذا الاسم الآن. حاول مرة أخرى.", 409)
+        seat = [p.id, key]
+        if m.status == "live":
+            CouncilMember.query.filter_by(id=p.id, attendance="").update({"attendance": "present"}, synchronize_session=False)
         db.session.commit()
-        mine[str(m.id)] = [d["member"], key]
-        session["council"] = dict(list(mine.items())[-10:])
+        keep_seat(m, seat)
         return jsonify(ok=True)
 
     @app.route("/c/<token>/vote", methods=["POST"])
@@ -849,4 +913,4 @@ def register(app, h):
         return send_attachment(m, f)
 
     council_invites.register(app, h, SimpleNamespace(staff_meeting=staff_meeting, bad=bad, load=load, clean=clean, numbers=numbers,
-                                                     base_address=base_address))
+                                                     base_address=base_address, can_enter=can_enter, keep_seat=keep_seat))

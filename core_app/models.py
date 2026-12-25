@@ -333,6 +333,7 @@ class CouncilMember(db.Model):
     can_vote   = db.Column(db.Boolean, nullable=False, default=True)
     attendance = db.Column(db.String(20), nullable=False, default='')      # '', present, absent, excused
     device_key = db.Column(db.String(40), nullable=True)                   # the phone or laptop that took this name
+    seen_at    = db.Column(db.DateTime, nullable=True)                     # when that device last asked for the session
 
     invitation = db.relationship("CouncilInvitation", uselist=False, cascade="all, delete-orphan")
 

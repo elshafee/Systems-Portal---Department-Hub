@@ -7,7 +7,7 @@ import re
 import jwt
 import logging
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 
 import pyotp
@@ -323,14 +323,23 @@ def switch_office(office_code):
 
     from offices import set_current_office
     set_current_office(office_code)
-    flash(f"Switched active department to {office_code}", "info")
     next_url = request.args.get('next')
     if is_safe_redirect(next_url):
         return redirect(next_url)
-    ref = request.referrer
-    if ref and is_safe_redirect(ref) and '/switch_office/' not in ref and '/portal' not in ref:
-        return redirect(ref)
-    return redirect(url_for('index'))
+    return redirect(same_page_elsewhere(request.referrer))
+
+
+def same_page_elsewhere(address):
+    """The page to show after changing department: the same service, but never one department's own item."""
+    from urllib.parse import urlparse
+    path = urlparse(address).path if address and is_safe_redirect(address) else ''
+    part = path.strip('/').split('/')[0]
+    if path == '/':
+        return url_for('index', pdf=1) if 'pdf=1' in (urlparse(address).query or '') else path
+    same = {'portal': 'portal', 'hub': 'portal', 'documents': 'documents', 'edit': 'documents', 'cover_letter': 'documents', 'tracking': 'tracking',
+            'incoming': 'incoming', 'council': 'council_list', 'stamp': 'stamp', 'ai': 'ai_step1', 'templates': 'letter_templates', 'history': 'history',
+            'trash': 'trash', 'reminders': 'reminders_page', 'contacts': 'contacts', 'settings': 'settings_page', 'users': 'users'}
+    return url_for(same.get(part, 'portal'))
 
 
 @app.route('/portal')
@@ -338,7 +347,10 @@ def switch_office(office_code):
 @login_required
 def portal():
     """Systems Portal / Home Page for selecting and managing departments."""
-    from offices import OFFICE_CONFIGS, get_current_office
+    from offices import OFFICE_CONFIGS, get_current_office, set_current_office
+    allowed = get_user_allowed_offices()
+    if allowed and get_current_office()['code'] not in allowed:
+        set_current_office(allowed[0])
     curr_office = get_current_office()
 
     # One question to the database instead of fifteen
@@ -360,8 +372,21 @@ def portal():
     global_awaiting = count(sent=True, status='awaiting_response')
     global_received = count(status='received')
 
+    # What needs attention in this department: open incoming letters, and the running or next meeting
+    from models import CouncilMeeting, IncomingLetter
+    today = (datetime.utcnow() + timedelta(hours=2)).date()
+    waiting = {'incoming': IncomingLetter.query.filter(IncomingLetter.office_code == curr_office['code'], IncomingLetter.deleted_at.is_(None),
+                                                       IncomingLetter.status != 'done').count()}
+    meetings = CouncilMeeting.query.filter(
+        CouncilMeeting.office_code == curr_office['code'], CouncilMeeting.deleted_at.is_(None),
+        db.or_(CouncilMeeting.status == 'live', db.and_(CouncilMeeting.status == 'draft', CouncilMeeting.meeting_date >= today))
+    ).order_by(CouncilMeeting.meeting_date).limit(20).all()
+    meeting = next((x for x in meetings if x.status == 'live'), meetings[0] if meetings else None)
+
     return render_template(
         "portal.html",
+        waiting=waiting,
+        meeting=meeting,
         office_stats=office_stats,
         global_total=global_total,
         global_awaiting=global_awaiting,
@@ -404,6 +429,10 @@ def add_missing_columns():
         guard = "IF NOT EXISTS " if db.engine.dialect.name == "postgresql" else ""
         with db.engine.begin() as conn:
             conn.execute(sa_text(f"ALTER TABLE documents ADD COLUMN {guard}render_options TEXT"))
+    if "seen_at" not in {c["name"] for c in sa_inspect(db.engine).get_columns("council_members")}:
+        guard = "IF NOT EXISTS " if db.engine.dialect.name == "postgresql" else ""
+        with db.engine.begin() as conn:
+            conn.execute(sa_text(f"ALTER TABLE council_members ADD COLUMN {guard}seen_at TIMESTAMP"))
 
 
 with app.app_context():

@@ -1021,6 +1021,8 @@ document.addEventListener("DOMContentLoaded", function() {
               } catch (e) { /* the list stays filtered by its own columns */ }
           }, 350);
       });
+      const wanted = new URLSearchParams(location.search).get('find');      // typed in the dashboard
+      if (wanted) { searchInput.value = wanted; searchInput.dispatchEvent(new Event('input')); }
   }
 });
 </script>
