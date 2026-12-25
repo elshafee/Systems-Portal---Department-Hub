@@ -72,7 +72,7 @@ def register(app, h, k):
     def compose(kind, m, name, link, reply="", file=None):
         s, number = settings(m), k.numbers(m)
         x = {"design": design_of(m.office_code), "name": name, "title": title(m), "council": m.council_name, "time": time_text(m), "place": s["place"], "reply": reply,
-             "day_text": f"{minutes.DAYS[m.meeting_date.weekday()]} {minutes.day_text(m.meeting_date)}", "link": link, "reply_to": s["reply_to"],
+             "day": m.meeting_date, "day_text": f"{minutes.DAYS[m.meeting_date.weekday()]} {minutes.day_text(m.meeting_date)}", "link": link, "reply_to": s["reply_to"],
              "text": s["text"] if kind in ("invite", "update") else "", "file": file, "topics": [], "ics": None, "calendar": ""}
         if s["agenda"] and kind in ("invite", "update"):
             x["topics"] = [(number[t.id], t.section, t.title) for t in m.topics if t.id in number and not t.skipped]
@@ -198,7 +198,7 @@ def register(app, h, k):
     @app.route("/council/<int:meeting_id>/invitation.html")
     @login_required
     def council_invitation_preview(meeting_id):
-        body = sample(k.staff_meeting(meeting_id)).get_body(("html",)).get_content()
+        body = mail.as_page(sample(k.staff_meeting(meeting_id)))
         return body, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "sandbox"}
 
     @app.route("/api/council/<int:meeting_id>/invitations/test", methods=["POST"])
