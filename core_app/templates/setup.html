@@ -104,6 +104,8 @@
       line-height: 1.6;
     }
     ol.instructions li { margin-bottom: 8px; }
+    .trust { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 18px; font-size: 13px; line-height: 1.5; color: #475569; cursor: pointer; }
+    .trust input { width: 20px; height: 20px; flex: none; margin-top: 1px; accent-color: #0A1128; } .trust b { display: block; font-size: 14px; color: #0A1128; }
   </style>
 </head>
 <body>
@@ -138,6 +140,7 @@
     </div>
 
     <form method="POST" action="{{ url_for('setup') }}">
+        <label class="trust"><input type="checkbox" name="trust" value="1" checked> <span><b>Trust this device</b>It opens without a code for {{ days }} days. Untick this on a shared computer.</span></label>
       <div class="form-group">
         <label for="code">Enter the 6-digit code to verify</label>
         <input type="text" id="code" name="code" class="code-input"

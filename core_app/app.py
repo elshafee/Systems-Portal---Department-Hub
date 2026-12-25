@@ -28,6 +28,7 @@ from services.numbering import get_next_serial, build_full_code
 from services.word_editor import replace_placeholder
 import activity  # noqa: F401  (records the history of every document)
 import registers
+import sign_in
 from security import require_secret, is_safe_redirect, LoginThrottle, init_csrf
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -80,7 +81,8 @@ app.config['SESSION_COOKIE_NAME'] = 'essic_session'
 app.secret_key = require_secret("SECRET_KEY")
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-app.config['SESSION_COOKIE_SECURE'] = os.environ.get('SESSION_COOKIE_SECURE', '0') == '1'
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('SESSION_COOKIE_SECURE', '1' if os.environ.get('VERCEL') else '0') == '1'
+app.config['SESSION_REFRESH_EACH_REQUEST'] = False      # sign_in.py decides how long a sign-in lasts
 init_csrf(app, exempt_endpoints={'api_keep_alive'})
 totp_throttle = LoginThrottle()
 supabase_url = os.environ.get("SUPABASE_DB_URL")
@@ -184,6 +186,8 @@ def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if 'user' not in session:
+            if session.get('renew') and request.method == 'GET' and request.headers.get('Sec-Fetch-Mode', 'navigate') == 'navigate':
+                session['next'] = request.full_path.rstrip('?')         # opened again after the code
             return redirect(url_for('login'))
         return f(*args, **kwargs)
 
@@ -338,7 +342,7 @@ def same_page_elsewhere(address):
         return url_for('index', pdf=1) if 'pdf=1' in (urlparse(address).query or '') else path
     same = {'portal': 'portal', 'hub': 'portal', 'documents': 'documents', 'edit': 'documents', 'cover_letter': 'documents', 'tracking': 'tracking',
             'incoming': 'incoming', 'council': 'council_list', 'stamp': 'stamp', 'ai': 'ai_step1', 'templates': 'letter_templates', 'history': 'history',
-            'trash': 'trash', 'reminders': 'reminders_page', 'contacts': 'contacts', 'settings': 'settings_page', 'users': 'users'}
+            'trash': 'trash', 'reminders': 'reminders_page', 'contacts': 'contacts', 'settings': 'settings_page', 'users': 'users', 'devices': 'devices'}
     return url_for(same.get(part, 'portal'))
 
 
@@ -511,8 +515,7 @@ def sso_login():
     except Exception as e:
         print(f"[SSO] token rejected: {e}")
         return "SSO login failed or link expired. Please sign in again.", 400
-    session.clear()
-    session['user'] = {'name': data.get('name', ''), 'email': data['email']}
+    sign_in.start({'name': data.get('name', ''), 'email': data['email']}, trusted=False)
     if is_safe_redirect(next_url):
         return redirect(next_url)
     return redirect(url_for('index'))
@@ -548,12 +551,18 @@ def login():
             db.session.commit()
 
         session['pending_email'] = email
+        session.pop('renew', None)
 
         if not user.is_setup:
             return redirect(url_for('setup'))
         else:
             return redirect(url_for('verify'))
 
+    if session.get('renew') and not request.args.get('other'):
+        known = User.query.filter_by(email=session.get('pending_email')).first()
+        if known and known.is_setup:
+            return redirect(url_for('verify'))
+        session.pop('renew')
     return render_template('login.html')
 
 
@@ -582,9 +591,8 @@ def setup():
             user.is_setup = True
             db.session.commit()
 
-            session.clear()
-            session['user'] = {'name': user.name, 'email': user.email}
-            return redirect(url_for('index'))
+            back = sign_in.start({'name': user.name, 'email': user.email}, trusted=request.form.get('trust') == '1')
+            return redirect(back if is_safe_redirect(back) else url_for('index'))
         else:
             totp_throttle.record_failure(email)
             flash("Invalid code. Please try again.", "danger")
@@ -602,7 +610,7 @@ def setup():
     img.save(buf, format="PNG")
     qr_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
 
-    return render_template('setup.html', qr_b64=qr_b64, secret=user.totp_secret, email=email)
+    return render_template('setup.html', qr_b64=qr_b64, secret=user.totp_secret, email=email, days=sign_in.TRUST_DAYS)
 
 
 @app.route('/verify', methods=['GET', 'POST'])
@@ -627,19 +635,19 @@ def verify():
             return redirect(request.path)
         if totp.verify(code):
             totp_throttle.record_success(email)
-            session.clear()
-            session['user'] = {'name': user.name, 'email': user.email}
-            return redirect(url_for('index'))
+            back = sign_in.start({'name': user.name, 'email': user.email}, trusted=request.form.get('trust') == '1')
+            return redirect(back if is_safe_redirect(back) else url_for('index'))
         else:
             totp_throttle.record_failure(email)
             flash("Invalid authenticator code. Please try again.", "danger")
 
-    return render_template('verify.html', email=email)
+    return render_template('verify.html', email=email, again=session.get('renew'), days=sign_in.TRUST_DAYS)
 
 
 @app.route('/logout')
 def logout():
-    session.pop('user', None)
+    sign_in.end(session.get('device'))
+    session.clear()
     flash("You have been logged out.", "info")
     return redirect(url_for('login'))
 
@@ -2406,6 +2414,7 @@ def delete_user(email):
     else:
         db.session.delete(user)
         db.session.commit()
+        sign_in.end_all(email)
         flash(f"User {email} has been deleted.", "info")
     return redirect(url_for("users"))
 
@@ -2479,6 +2488,8 @@ def edit_user(email):
         flash(f"Authenticator reset for {user.name}.", "info")
 
     db.session.commit()
+    if reset_otp:
+        sign_in.end_all(user.email)
     flash(f"User {user.email} updated successfully.", "success")
     return redirect(url_for("users"))
 
@@ -2728,6 +2739,7 @@ _helpers = SimpleNamespace(
     delete_file=delete_file, delete_document_files=delete_document_files, scan_options=scan_options,
     upload_folder=UPLOAD_FOLDER, generated_folder=GENERATED_FOLDER, base_dir=BASE_DIR)
 registers.register(app, _helpers)
+sign_in.register(app, login_required, super_admin_required)
 council.register(app, _helpers)
 
 

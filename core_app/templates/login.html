@@ -100,7 +100,7 @@
     <p>Electronic Services & Science Innovation Center</p>
   </div>
   <div class="login-body">
-    <div id="alert-container"></div>
+    {% for category, message in get_flashed_messages(with_categories=true) %}<div class="alert-box alert-{{ category }}">{{ message }}</div>{% endfor %}
 
     <!-- Step 1: Email form -->
     <div id="form-state">

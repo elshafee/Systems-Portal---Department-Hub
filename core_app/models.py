@@ -188,6 +188,19 @@ class KeepAlive(db.Model):
         return f"<KeepAlive pinged_at={self.pinged_at}>"
 
 
+class SignIn(db.Model):
+    """One browser where somebody is signed in (see sign_in.py). Only a hash of its key is kept."""
+    __tablename__ = "sign_ins"
+
+    key        = db.Column(db.String(64), primary_key=True)
+    email      = db.Column(db.String(100), nullable=False, index=True)
+    device     = db.Column(db.String(60), default="")
+    trusted    = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False)
+    last_used  = db.Column(db.DateTime, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+
+
 class Setting(db.Model):
     """Small key/value settings, e.g. who receives the late-reply reminder of an office."""
     __tablename__ = "app_settings"

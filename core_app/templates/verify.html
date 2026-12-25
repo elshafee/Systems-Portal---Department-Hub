@@ -153,6 +153,8 @@
     .alert-danger  { background: #fff0f0; color: #c0392b; border: 1px solid #e57373; }
     .alert-warning { background: #fff8e6; color: #9a6c00; border: 1px solid #f5cc70; }
     .alert-info    { background: var(--brand-light); color: var(--brand-blue); border: 1px solid var(--brand-border); }
+    .trust { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 18px; font-size: 13px; line-height: 1.5; color: #475569; cursor: pointer; }
+    .trust input { width: 20px; height: 20px; flex: none; margin-top: 1px; accent-color: #0A1128; } .trust b { display: block; font-size: 14px; color: #0A1128; }
   </style>
 </head>
 <body>
@@ -160,7 +162,7 @@
     <div class="card-header">
       <div class="badge-brand">{{ SYSTEM_OFFICE_CODE }}</div>
       <h1>Two-Factor Auth</h1>
-      <p>Enter the 6-digit code from your Authenticator app</p>
+      <p>{{ 'Your sign-in on this device has ended. Enter a new code to continue' if again else 'Enter the 6-digit code from your Authenticator app' }}</p>
     </div>
     <div class="card-body">
 
@@ -180,6 +182,7 @@
       </div>
 
       <form method="POST" action="{{ url_for('verify') }}">
+        <label class="trust"><input type="checkbox" name="trust" value="1" checked> <span><b>Trust this device</b>It opens without a code for {{ days }} days. Untick this on a shared computer.</span></label>
         <div class="form-group">
           <label for="code">Authenticator Code</label>
           <input type="text" id="code" name="code" class="code-input"
@@ -191,7 +194,7 @@
         </button>
       </form>
 
-      <a href="{{ url_for('login') }}" class="btn-back">
+      <a href="{{ url_for('login', other=1) }}" class="btn-back">
         <i class="bi bi-arrow-left"></i> Cancel
       </a>
     </div>
