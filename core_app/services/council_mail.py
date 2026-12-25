@@ -127,7 +127,13 @@ def build(kind, x):
     if agenda:
         body += f'<p style="font-weight:bold;margin-bottom:6px">جدول الأعمال</p><table dir="rtl" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:16px">{agenda}</table>'
     body += '<p>وتفضلوا بقبول فائق الاحترام والتقدير،</p></div>'
-    m.add_alternative(f'<html lang="ar" dir="rtl"><body>{body}</body></html>', subtype="html")
+    m.add_alternative(
+        f'<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">'
+        f'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
+        f'<title>{e(m["Subject"])}</title></head>'
+        f'<body style="margin:0;padding:16px;background:#ffffff">{body}</body></html>',
+        subtype="html",
+    )
     if x.get("ics"):
         m.add_attachment(x["ics"].encode(), maintype="text", subtype="calendar", filename="council.ics", params={"charset": "UTF-8"})
     if x.get("file"):
