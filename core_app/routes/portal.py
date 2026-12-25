@@ -9,7 +9,7 @@ from access import (
     login_required,
     user_can_access_office,
 )
-from config import GATEWAY_URL
+from config import GATEWAY_URL, SUPPORT_EMAIL
 from flask import flash, redirect, render_template, request, session, url_for
 from models import Document, db
 from security import is_safe_redirect
@@ -71,6 +71,7 @@ def register(app):
         from services.onedrive import get_word_online_url
 
         return dict(
+            SUPPORT_EMAIL=SUPPORT_EMAIL,
             is_admin=is_admin,
             is_super_admin=is_super,
             get_word_online_url=get_word_online_url,

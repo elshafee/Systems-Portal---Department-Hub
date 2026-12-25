@@ -35,6 +35,8 @@ def _emails(name):
 ADMIN_EMAILS = _emails("ADMIN_EMAILS")  # administrators whose rights nobody can remove
 ALLOWED_EMAILS = _emails("ALLOWED_EMAILS")  # may sign in before an administrator has added them
 
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "ESSIC-Support@horus.edu.eg")  # shown to anyone who needs help
+
 GATEWAY_URL = os.environ.get("GATEWAY_URL", "http://127.0.0.1:5000")
 SSO_SECRET = require_secret("SSO_SECRET")
 SYSTEM_TEMPLATE_FILENAME = os.environ.get("SYSTEM_TEMPLATE_FILENAME", "template_essic.docx")

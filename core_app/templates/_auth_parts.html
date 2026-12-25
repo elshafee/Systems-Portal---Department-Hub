@@ -18,3 +18,27 @@
 {% if days %}<label class="trust"><input type="checkbox" name="trust" value="1" checked>
   <span><b>الوثوق بهذا الجهاز</b>يفتح النظام بدون رمز لمدة {{ days }} يوماً. ألغِ الاختيار على جهاز مشترك.</span></label>{% endif %}
 {% endmacro %}
+
+{# A ready message to the support team. The buttons only open it: the person sends it. #}
+{% macro mail_links(to, subject, body) %}
+<div class="ask-ways">
+  <a class="ask-main" target="_blank" rel="noopener" href="https://outlook.office.com/mail/deeplink/compose?to={{ to|urlencode }}&amp;subject={{ subject|urlencode }}&amp;body={{ body|urlencode }}">فتح Outlook</a>
+  <a href="mailto:{{ to|urlencode }}?subject={{ subject|urlencode }}&amp;body={{ body|urlencode }}">تطبيق بريد آخر</a>
+</div>
+{% endmacro %}
+
+{% macro ask_access(to) %}
+<section class="ask" aria-labelledby="ask-title">
+  <h3 id="ask-title">ليس لديك حساب؟</h3>
+  <p>أرسل إلى الدعم الفني من بريدك الجامعي: <bdi dir="ltr">{{ to }}</bdi></p>
+  {{ mail_links(to, 'طلب إضافة إلى نظام ديوان', 'السلام عليكم،\r\n\r\nأرجو إضافة بريدي الجامعي إلى نظام ديوان.\r\n\r\nالاسم: \r\nالقسم أو الجهة: \r\n\r\nوشكراً.') }}
+</section>
+{% endmacro %}
+
+{% macro ask_help(to) %}
+<details class="help">
+  <summary>تواجه مشكلة في الدخول؟</summary>
+  <div class="ask"><p>تواصل مع الدعم الفني: <bdi dir="ltr">{{ to }}</bdi></p>
+  {{ mail_links(to, 'مشكلة في الدخول إلى نظام ديوان', 'السلام عليكم،\r\n\r\nأواجه مشكلة في الدخول إلى نظام ديوان.\r\n\r\nالاسم: \r\nالقسم أو الجهة: \r\nوصف المشكلة: \r\n\r\nوشكراً.') }}</div>
+</details>
+{% endmacro %}

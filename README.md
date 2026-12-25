@@ -11,7 +11,7 @@
   Python 3.12+ · Flask 3 · PostgreSQL · Vercel
 </p>
 
-<p align="center"><b>The whole system is designed by Ahmad Elshafee.</b></p>
+<p align="center"><b>The whole system is designed and developed by ESSIC.</b></p>
 
 ---
 
@@ -30,6 +30,7 @@ colours and serial numbers.
 - [Publish on Vercel](#publish-on-vercel)
 - [Tests and code style](#tests-and-code-style)
 - [Security](#security)
+- [Support](#support)
 - [Credits](#credits)
 
 ## What it does
@@ -117,6 +118,7 @@ The tables are created on the first start. For random texts, use
 | `SSO_SECRET` | Yes | Shared with the Gateway |
 | `SUPABASE_DB_URL` | Yes | Database address |
 | `ADMIN_EMAILS`, `ALLOWED_EMAILS` | Yes | First administrators and users, separated by commas |
+| `SUPPORT_EMAIL` | Optional | The address shown to anyone who needs help. Default: `ESSIC-Support@horus.edu.eg` |
 | `FERNET_KEY` | For AI | Encrypts the saved AI keys |
 | `CRON_SECRET` | On Vercel | Protects the scheduled addresses |
 | `PUBLIC_BASE_URL` | Recommended | The address printed in QR codes and invitations |
@@ -150,9 +152,12 @@ The tests use a temporary database and never touch real data, e-mail or OneDrive
 - Council members enter a session with the meeting link and their name. There is no password, so check the names
   before an important vote.
 
+## Support
+
+For any problem, or to be added as a user, write to **ESSIC-Support@horus.edu.eg**.
+
 ## Credits
 
-Designed and developed by **Ahmad Elshafee**
-Electronic Services & Scientific Innovation Center (ESSIC), Horus University – Egypt.
+Designed and developed by **ESSIC**, the Electronic Services & Scientific Innovation Center, Horus University – Egypt.
 
-© 2026 Ahmad Elshafee. All rights reserved.
+© 2026 ESSIC, Horus University. All rights reserved.

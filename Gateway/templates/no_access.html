@@ -1,7 +1,10 @@
 {% extends "_auth.html" %}
+{% from "_auth_parts.html" import ask_access %}
 {% block title %}لا توجد صلاحية{% endblock %}
 {% block task %}
 <h2>لا توجد صلاحية</h2>
-<p class="lead">حسابك مسجل، لكن لم تُحدد له أي جهة بعد. اطلب من مدير النظام إضافة الصلاحية.</p>
+<p class="lead">حسابك مسجل، لكن لم تُحدد له أي جهة بعد. اطلب من الدعم الفني إضافة الصلاحية.</p>
+{{ ask_access(SUPPORT_EMAIL) }}
 <a class="main-button" href="{{ url_for('logout') }}">تسجيل الخروج</a>
 {% endblock %}
+{% block help %}{% endblock %}

@@ -61,6 +61,11 @@ with app.app_context():
     db.create_all()
 
 
+@app.context_processor
+def support_address():
+    return {"SUPPORT_EMAIL": os.environ.get("SUPPORT_EMAIL", "ESSIC-Support@horus.edu.eg")}
+
+
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):

@@ -1,5 +1,5 @@
 {% extends "_auth.html" %}
-{% from "_auth_parts.html" import steps %}
+{% from "_auth_parts.html" import ask_access, ask_help, steps %}
 {% block splash %}{% include "_splash.html" %}{% endblock %}
 {% block steps %}{{ steps(1) }}{% endblock %}
 {% block task %}
@@ -7,7 +7,8 @@
 <p class="lead">اكتب بريدك الجامعي، ثم الرمز من تطبيق المصادقة على هاتفك.</p>
 <form method="POST" action="{{ url_for('login') }}">
   <label for="email">البريد الجامعي</label>
-  <input class="field" type="email" id="email" name="email" dir="ltr" placeholder="name@horus.edu.eg" autocomplete="email" required>
+  <input class="field" type="email" id="email" name="email" dir="ltr" placeholder="name@horus.edu.eg" autocomplete="email" value="{{ unknown }}" required>
   <button type="submit" class="main-button">متابعة</button>
 </form>
 {% endblock %}
+{% block help %}{{ ask_access(SUPPORT_EMAIL) if unknown else ask_help(SUPPORT_EMAIL) }}{% endblock %}

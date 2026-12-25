@@ -49,10 +49,8 @@ def register(app):
             user = User.query.filter_by(email=email).first()
 
             if not user and email not in ALLOWED_EMAILS:
-                flash(
-                    "هذا البريد غير مسجل في النظام. اطلب من مدير النظام إضافتك.",
-                    "danger",
-                )
+                flash("هذا البريد غير مسجل في النظام. راجع كتابته، أو تواصل مع الدعم الفني لإضافتك.", "danger")
+                session["unknown_email"] = email[:200]
                 return redirect(url_for("login"))
 
             if not user:
@@ -83,7 +81,8 @@ def register(app):
             if known and known.is_setup:
                 return redirect(url_for("verify"))
             session.pop("renew")
-        return render_template("login.html")
+        unknown = session.pop("unknown_email", "")
+        return render_template("login.html", unknown=unknown)
 
     @app.route("/setup", methods=["GET", "POST"])
     def setup():

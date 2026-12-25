@@ -23,12 +23,13 @@
     <img class="brand-mark" src="{{ url_for('static', filename='brand/diwan-mark.svg') }}" alt="">
     <h1><span>ديوان</span> <bdi lang="en">Diwan</bdi></h1>
     <p>الخطابات الرسمية والمجالس والسجلات لأقسام كلية الهندسة، جامعة حورس.</p>
-    <small dir="ltr">Designed by Ahmad Elshafee</small>
+    <small dir="ltr">Developed by ESSIC</small>
   </header>
   <main class="task"><div class="panel">
     {% block steps %}{% endblock %}
     {% for category, message in get_flashed_messages(with_categories=true) %}<div class="notice {{ category }}" role="alert">{{ message }}</div>{% endfor %}
     {% block task %}{% endblock %}
+    {% block help %}{% from "_auth_parts.html" import ask_help %}{{ ask_help(SUPPORT_EMAIL) }}{% endblock %}
   </div></main>
   <script src="{{ url_for('static', filename='js/auth.js') }}"></script>
 </body>

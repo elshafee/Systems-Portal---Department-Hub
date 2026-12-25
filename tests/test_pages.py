@@ -1,5 +1,6 @@
 """Who may open what, and that the main pages answer."""
 
+import re
 import unittest
 from unittest import mock
 
@@ -39,6 +40,18 @@ class Pages(unittest.TestCase):
                 answer = self.client.get(page)
                 self.assertEqual(answer.status_code, 302)
                 self.assertIn("/login", answer.location)
+
+    def test_unknown_people_are_shown_whom_to_ask(self):
+        self.assertNotIn("ask-title", self.client.get("/login").text)
+        page = self.client.get("/login").text
+        token = re.search(r'name="csrf-token" content="([^"]+)"', page).group(1)
+        answer = self.client.post("/login", data={"email": "nobody@example.edu", "csrf_token": token})
+        self.assertEqual(answer.status_code, 302)
+        page = self.client.get("/login").text
+        self.assertIn("ask-title", page)
+        self.assertIn("deeplink/compose?to=ESSIC-Support%40horus.edu.eg", page.replace("@", "%40"))
+        self.assertIn("nobody@example.edu", page)
+        self.assertNotIn("ask-title", self.client.get("/login").text)
 
     def test_pages_open_after_signing_in(self):
         self.enter()

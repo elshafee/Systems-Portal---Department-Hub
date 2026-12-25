@@ -284,6 +284,83 @@ a.main-button {
   text-decoration: underline;
 }
 
+/* ── Asking for access ── */
+.ask {
+  margin-top: 22px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+.ask h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+.ask p {
+  margin: 0 0 14px;
+  font-size: 15px;
+  color: var(--muted);
+}
+.ask bdi {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--navy);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ask-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ask-ways a {
+  flex: 1 1 150px;
+  display: grid;
+  place-items: center;
+  min-height: 46px;
+  padding: 6px 14px;
+  border: 1.5px solid var(--blue);
+  border-radius: 10px;
+  color: var(--blue);
+  font-weight: 600;
+  text-decoration: none;
+}
+.ask-ways .ask-main {
+  background: var(--blue);
+  color: #fff;
+}
+.ask-ways a:hover {
+  background: #154d8a;
+  border-color: #154d8a;
+  color: #fff;
+}
+.ask-ways a:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.help {
+  margin-top: 22px;
+}
+.help summary {
+  width: fit-content;
+  margin: 0 auto;
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+.help summary:hover {
+  color: var(--blue);
+}
+.help summary:focus-visible {
+  outline: 3px solid var(--gold);
+}
+.help .ask {
+  margin-top: 10px;
+}
+
 /* ── Code ── */
 .who {
   display: inline-block;
