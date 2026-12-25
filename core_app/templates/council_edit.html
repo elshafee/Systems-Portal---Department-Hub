@@ -2,8 +2,8 @@
 {% block title %}Council {{ m.number }}{% endblock %}
 {% block page_title %}Council Meetings{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=5">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}">
 {% include "_council_theme.html" %}
 <div class="rg">
   <div class="rg-head"><div><h2>المجلس رقم <span id="headNo">{{ m.number }}</span> <span class="rg-tag" style="background:var(--bar);color:var(--bar-text)">{{ council_design(m.office_code).name }}</span></h2><p class="lead-text"><a href="{{ url_for('council_list') }}">كل الاجتماعات</a> · يُحفظ كل تغيير تلقائياً <span id="saveNote" class="saved" role="status"></span></p></div>
@@ -48,7 +48,8 @@
       <div><label class="f" for="ivReply">بريد استقبال الردود (اختياري)</label><input type="email" class="form-control" id="ivReply" name="reply_to" dir="ltr"></div>
       <div style="grid-column:1/-1"><label class="f" for="ivText">نص إضافي (اختياري)</label><textarea class="form-control" id="ivText" name="text" rows="2" maxlength="2000"></textarea></div>
       <div style="grid-column:1/-1"><label class="d-block"><input type="checkbox" name="agenda"> إدراج جدول الأعمال في الدعوة (عناوين الموضوعات فقط، بدون المرفقات)</label>
-        <label class="d-block"><input type="checkbox" name="remind"> تذكير تلقائي صباح اليوم السابق للاجتماع، لمن لم يعتذر</label></div>
+        <label class="d-block"><input type="checkbox" name="remind"> تذكير تلقائي صباح اليوم السابق للاجتماع، لمن لم يعتذر</label>
+        <label class="d-block"><input type="checkbox" name="attach"> إرفاق ملف التقويم بالرسالة (قد يزيد احتمال وصولها إلى البريد غير الهام؛ رابط التقويم موجود في الرسالة دائماً)</label></div>
     </div><div class="d-flex gap-2 mt-3 flex-wrap"><button type="button" class="btn btn-light border" id="ivPreview"><i class="bi bi-eye"></i> معاينة الرسالة</button><button type="button" class="btn btn-light border" id="ivTest">إرسال تجربة إلى بريدي</button></div></form>
     <div class="rg-card"><div class="d-flex justify-content-between gap-2 flex-wrap align-items-start"><div><h3>الأعضاء</h3><p class="hint" id="ivCount"></p></div>
         <button type="button" class="btn btn-light border" id="ivPaste">لصق قائمة البريد</button></div>
@@ -95,10 +96,10 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/jszip-3.10.1.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/docx_pages.js') }}?v=1"></script>
-<script src="{{ url_for('static', filename='js/loading.js') }}?v=2"></script>
-<script src="{{ url_for('static', filename='js/council_agenda.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='js/docx_pages.js') }}"></script>
+<script>window.LOAD_FORMS = true;</script>
+<script src="{{ url_for('static', filename='js/council_agenda.js') }}"></script>
 <script>window.COUNCIL = { data: {{ data|tojson }}, autoOpening: {{ auto_opening|tojson }}, maxFile: {{ max_file }}, minutes: {{ url_for('council_preview', meeting_id=m.id)|tojson }} };</script>
-<script src="{{ url_for('static', filename='js/council_edit.js') }}?v=5"></script>
-<script src="{{ url_for('static', filename='js/council_invites.js') }}?v=1"></script>
+<script src="{{ url_for('static', filename='js/council_edit.js') }}"></script>
+<script src="{{ url_for('static', filename='js/council_invites.js') }}"></script>
 {% endblock %}

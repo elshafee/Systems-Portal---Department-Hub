@@ -10,6 +10,7 @@ import smtplib
 import ssl
 from datetime import date, timedelta
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 
 from models import Document, IncomingLetter
 
@@ -101,5 +102,7 @@ def connect():
 def send(m, recipients):
     m["From"] = sender_address()
     m["To"] = m["From"]
+    m["Date"] = formatdate(localtime=True)           # mail servers may refuse a message without these two
+    m["Message-ID"] = make_msgid(domain=sender_address().rpartition("@")[2] or None)
     with connect() as server:
         server.send_message(m, to_addrs=recipients)

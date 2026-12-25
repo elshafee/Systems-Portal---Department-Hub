@@ -2,7 +2,7 @@
 // const done = Loading.start(button); … done();
 window.Loading = (() => {
   // Read once and kept in the page, so that a slow connection never delays the indicator itself
-  let MARK = new URL('../assets/essic_loader.svg?v=1', document.currentScript.src).href;
+  let MARK = new URL('../assets/essic_loader.svg?d=2', document.currentScript.src).href;
   fetch(MARK).then(r => r.ok ? r.text() : Promise.reject()).then(t => { MARK = 'data:image/svg+xml,' + encodeURIComponent(t); }).catch(() => {});
   const make = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids); return n; };
   const mark = () => Object.assign(document.createElement('img'), { src: MARK, alt: '' });
@@ -46,10 +46,10 @@ window.Loading = (() => {
   addEventListener('pageshow', () => leaving.splice(0).forEach(f => f()));
   document.addEventListener('click', e => {
     const a = e.target.closest?.('a[href]');
-    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || a.target || a.origin !== location.origin) return;
-    if (a.getAttribute('href').startsWith('#') || /^\/(download|documents\/export)|\.docx$/.test(a.pathname)) return;
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || a.target || a.hasAttribute('download') || a.origin !== location.origin) return;
+    if (a.getAttribute('href').startsWith('#') || /^\/(download|documents\/export|uploads\/|incoming\/\d+\/file)|\.docx$/.test(a.pathname)) return;
     leave(a.classList.contains('btn') ? a : null);
   });
-  document.addEventListener('submit', e => { if (!e.defaultPrevented && !e.target.target) leave(e.submitter); });
+  document.addEventListener('submit', e => { if ((window.LOAD_FORMS || e.target.method === 'get') && !e.defaultPrevented && !e.target.target) leave(e.submitter); });
   return { start, note, leave };
 })();

@@ -775,9 +775,9 @@
 <!-- Bundled locally so the exact preview never depends on a CDN being reachable -->
 <script src="{{ url_for('static', filename='vendor/jszip-3.10.1.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/docx-preview-0.3.6.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/docx_pages.js') }}?v=1"></script>
-<script src="{{ url_for('static', filename='js/editor_images.js') }}?v=3"></script>
-<script src="{{ url_for('static', filename='js/editor_tools.js') }}?v=3"></script>
+<script src="{{ url_for('static', filename='js/docx_pages.js') }}"></script>
+<script src="{{ url_for('static', filename='js/editor_images.js') }}"></script>
+<script src="{{ url_for('static', filename='js/editor_tools.js') }}"></script>
 <script>
     // ── Exact live preview ──────────────────────────────────────────────────
     // Builds the real .docx on the server (same code as the final download) and
@@ -1990,7 +1990,7 @@
     window.PDF_REPORT = {{ {'office': SYSTEM_OFFICE_CODE,
         'lib': url_for('static', filename='vendor/pdf-3.11.174.min.js'),
         'worker': url_for('static', filename='vendor/pdf.worker-3.11.174.min.js'),
-        'reader': url_for('static', filename='js/pdf_report.js') + '?v=1',
+        'reader': url_for('static', filename='js/pdf_report.js'),
         'improve': {'url': url_for('ai_improve_text'), 'settings': url_for('settings_page'), 'private': ai_always_private()},
         'stampUrl': url_for('stamp')} | tojson }};
     const OPENING_PARAGRAPH_HTML = `<p dir="rtl" style="text-align: right;">${OPENING_SENTENCE}</p>`;
@@ -2064,7 +2064,7 @@
     updateImageSizes();
     updateHeaderVisibility();
 </script>
-{% if not prefill %}<link rel="stylesheet" href="{{ url_for('static', filename='css/ai_improve.css') }}?v=1">
-<script src="{{ url_for('static', filename='js/ai_improve.js') }}?v=1"></script>
-<script src="{{ url_for('static', filename='js/pdf_report_form.js') }}?v=2"></script>{% endif %}
+{% if not prefill %}<link rel="stylesheet" href="{{ url_for('static', filename='css/ai_improve.css') }}">
+<script src="{{ url_for('static', filename='js/ai_improve.js') }}"></script>
+<script src="{{ url_for('static', filename='js/pdf_report_form.js') }}"></script>{% endif %}
 {% endblock %}

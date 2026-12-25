@@ -2,7 +2,7 @@
 {% block title %}History{% endblock %}
 {% block page_title %}History{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}">
 <div class="rg">
   <div class="rg-head"><div><h2>سجل التعديلات</h2><p class="lead-text">{% if item_id %}كل ما حدث لهذا العنصر. <a href="{{ url_for('history') }}">عرض سجل القسم كله</a>{% else %}من أنشأ وعدّل واعتمد وحذف في {{ CURRENT_OFFICE.name }}. يبدأ السجل من تاريخ إضافة هذه الميزة.{% endif %}</p></div></div>
   <div class="rg-card">

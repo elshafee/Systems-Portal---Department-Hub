@@ -2,7 +2,7 @@
 {% macro btn(icon, title, attrs, text='') -%}
 <button type="button" class="wt-btn" title="{{ title }}" aria-label="{{ title }}" {{ attrs|safe }}><i class="bi bi-{{ icon }}"></i>{% if text %} <span>{{ text }}</span>{% endif %}</button>
 {%- endmacro %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/editor.css') }}?v=3">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/editor.css') }}">
 <div id="letterEditor" class="letter-editor" dir="rtl">
   <div class="wt-bar" id="editorToolbar" role="toolbar" aria-label="أدوات التنسيق">
     <div class="wt-group">

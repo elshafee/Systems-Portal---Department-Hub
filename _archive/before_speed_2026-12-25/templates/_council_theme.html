@@ -1,0 +1,4 @@
+{# The colours and logos of the meeting's department #}
+{% set d = council_design(m.office_code) %}
+<style>:root { --bar:#{{ d.bar }}; --bar-text:#{{ d.bar_text }}; --accent:#{{ d.accent }}; --soft:#{{ d.soft }}; --dept-navy:#{{ d.navy }}; }</style>
+<script>window.COUNCIL_DESIGN = { code: {{ d.code|tojson }}, logos: [{% for l in d.logos %}{{ url_for('static', filename='assets/logos/' ~ l ~ '.png')|tojson }}{{ ',' if not loop.last }}{% endfor %}] };</script>

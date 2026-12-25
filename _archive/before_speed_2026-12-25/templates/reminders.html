@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Reply Reminders{% endblock %}
+{% block page_title %}Reply Reminders{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
+<div class="rg">
+  <div class="rg-head"><div><h2>تذكير الردود</h2><p class="lead-text">الخطابات التي تأخر الرد عليها أو يحل موعدها خلال يومين، والوارد الذي ينتظر إجراءً.</p></div></div>
+  <div class="rg-card"><h3>المطلوب الآن</h3>
+    {% if items %}<div class="rg-scroll"><table class="rg-table"><thead><tr><th>النوع</th><th>الرقم</th><th>الموضوع</th><th>الجهة</th><th>الموعد</th></tr></thead><tbody>
+      {% for i in items %}<tr><td>{{ 'صادر بانتظار رد' if i.kind == 'out' else 'وارد بانتظار إجراء' }}</td><td><a class="rg-code" href="{{ url_for('tracking') if i.kind == 'out' else url_for('incoming') }}">{{ i.code }}</a></td><td>{{ i.subject }}</td><td>{{ i.party }}</td><td><span class="rg-tag {{ 'bad' if i.late > 0 else 'wait' }}">{{ when(i) }}</span></td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="rg-empty"><i class="bi bi-check2-circle"></i>لا توجد مراسلات متأخرة.</div>{% endif %}
+  </div>
+  <form class="rg-card" method="post"><h3>البريد اليومي</h3>
+    {% if not configured %}<div class="alert alert-warning py-2">لم يُضبط بريد الإرسال على الخادم بعد. يلزم إضافة <bdi dir="ltr">SMTP_HOST, SMTP_USER, SMTP_PASSWORD</bdi> و<bdi dir="ltr">CRON_SECRET</bdi> إلى إعدادات الخادم ليعمل الإرسال اليومي.</div>{% endif %}
+    <label class="f" for="rTo">يُرسل إلى</label>
+    <input class="form-control" id="rTo" name="to" dir="ltr" value="{{ to }}" placeholder="name@horus.edu.eg, name2@horus.edu.eg" {% if not is_admin %}disabled{% endif %}>
+    <label class="d-block my-3"><input type="checkbox" name="on" value="1" {% if on %}checked{% endif %} {% if not is_admin %}disabled{% endif %}> إرسال تلقائي كل صباح عند وجود متأخرات</label>
+    {% if is_admin %}<button class="btn btn-navy">حفظ</button> <button class="btn btn-light border" name="send" value="1">حفظ وإرسال الآن</button>{% else %}<p class="hint">يمكن لمدير القسم فقط تغيير هذه الإعدادات.</p>{% endif %}
+    {% if last %}<p class="hint">آخر إرسال تلقائي: <bdi>{{ last }}</bdi></p>{% endif %}
+  </form>
+</div>
+{% endblock %}

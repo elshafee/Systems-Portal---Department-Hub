@@ -322,7 +322,7 @@
                   <i class="bi bi-three-dots"></i>
                 </button>
                 <ul class="dropdown-menu shadow" dir="rtl" style="text-align:right; font-size:13.5px;">
-                  {% if doc.generated_body and doc.doc_type in ('direct', 'letter', 'request') %}
+                  {% if doc.id in with_text and doc.doc_type in ('direct', 'letter', 'request') %}
                   <li><a class="dropdown-item" href="{{ url_for('copy_document', doc_id=doc.id) }}"><i class="bi bi-copy"></i> نسخ إلى خطاب جديد</a></li>
                   <li><form method="POST" action="{{ url_for('save_template', doc_id=doc.id) }}" onsubmit="const n = prompt('اسم النموذج:', this.dataset.title); if (!n) return false; this.elements.name.value = n;" data-title="{{ doc.subject or doc.file_title or '' }}">
                     <input type="hidden" name="name"><button class="dropdown-item"><i class="bi bi-files"></i> حفظ كنموذج</button></form></li>

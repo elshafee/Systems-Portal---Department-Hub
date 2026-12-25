@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import io
 import json
 import os
@@ -108,6 +109,38 @@ app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # 20 MB limit
 app.request_class.max_form_memory_size = app.config["MAX_CONTENT_LENGTH"]
 
 
+# ─── Static files ─────────────────────────────────────────────────────────────
+# Every link carries a mark of the file's content, so browsers and Vercel's network can keep the file
+# for a year, and a changed file is fetched at once because its link changes.
+_file_marks = {}
+
+
+def file_mark(filename):
+    if filename not in _file_marks or app.debug:
+        try:
+            with open(os.path.join(app.static_folder, filename), "rb") as f:
+                _file_marks[filename] = hashlib.sha1(f.read()).hexdigest()[:10]
+        except OSError:
+            return None
+    return _file_marks[filename]
+
+
+@app.url_defaults
+def mark_static_links(endpoint, values):
+    if endpoint == "static" and values.get("filename") and "v" not in values:
+        mark = file_mark(values["filename"])
+        if mark:
+            values["v"] = mark
+
+
+@app.after_request
+def keep_static_files(response):
+    if request.endpoint == "static" and response.status_code in (200, 304):
+        known = request.args.get("v") and request.args["v"] == file_mark((request.view_args or {}).get("filename", ""))
+        response.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable" if known else "public, max-age=3600, s-maxage=86400"
+    return response
+
+
 @app.errorhandler(413)
 def request_too_large(_error):
     return ('<meta charset="utf-8"><div dir="rtl" style="font:18px sans-serif;margin:15vh auto;max-width:560px">'
@@ -157,6 +190,18 @@ def login_required(f):
     return decorated_function
 
 
+def user_row(email):
+    """The signed-in person's row, read once per request."""
+    from flask import g
+    rows = g.setdefault("user_rows", {})
+    if email not in rows:
+        found = User.query.filter_by(email=email).first()
+        if found is None:
+            return None
+        rows[email] = found
+    return rows[email]
+
+
 def is_current_user_super_admin(user_email=None):
     if not user_email:
         user_email = session.get('user', {}).get('email', '')
@@ -164,7 +209,7 @@ def is_current_user_super_admin(user_email=None):
         return False
     if user_email in ADMIN_EMAILS:
         return True
-    user = User.query.filter_by(email=user_email).first()
+    user = user_row(user_email)
     if not user or user.role != 'admin':
         return False
     raw = (user.allowed_offices or 'ALL').strip().upper()
@@ -178,7 +223,7 @@ def is_current_user_admin(user_email=None):
         return False
     if user_email in ADMIN_EMAILS:
         return True
-    user = User.query.filter_by(email=user_email).first()
+    user = user_row(user_email)
     return user is not None and user.role == 'admin'
 
 
@@ -202,7 +247,7 @@ def get_user_allowed_offices(user_email=None):
         return list(OFFICE_CONFIGS.keys())
     if user_email in ADMIN_EMAILS:
         return list(OFFICE_CONFIGS.keys())
-    user = User.query.filter_by(email=user_email).first()
+    user = user_row(user_email)
     if not user:
         return list(OFFICE_CONFIGS.keys())
     return user.get_allowed_offices_list()
@@ -296,23 +341,24 @@ def portal():
     from offices import OFFICE_CONFIGS, get_current_office
     curr_office = get_current_office()
 
-    office_stats = {}
-    for code in OFFICE_CONFIGS:
-        search_codes = ['CSED', 'HUEED'] if code == 'CSED' else [code]
-        total_docs = Document.query.filter(Document.office_code.in_(search_codes)).count()
-        total_sent = Document.query.filter(Document.office_code.in_(search_codes), Document.is_sent == True).count()
-        awaiting = Document.query.filter(Document.office_code.in_(search_codes), Document.is_sent == True, Document.response_status == 'awaiting_response').count()
-        received = Document.query.filter(Document.office_code.in_(search_codes), Document.response_status == 'received').count()
-        office_stats[code] = {
-            'total_docs': total_docs,
-            'total_sent': total_sent,
-            'awaiting': awaiting,
-            'received': received
-        }
+    # One question to the database instead of fifteen
+    total = db.func.count(Document.id)
+    counts = [(('CSED' if code == 'HUEED' else code), bool(sent), status, n) for code, sent, status, n in
+              db.session.query(Document.office_code, Document.is_sent, Document.response_status, total)
+              .group_by(Document.office_code, Document.is_sent, Document.response_status)]
 
-    global_total = Document.query.count()
-    global_awaiting = Document.query.filter_by(is_sent=True, response_status='awaiting_response').count()
-    global_received = Document.query.filter_by(response_status='received').count()
+    def count(code=None, sent=False, status=None):
+        return sum(n for c, s, r, n in counts if (code is None or c == code) and (s or not sent) and (status is None or r == status))
+
+    office_stats = {code: {
+        'total_docs': count(code),
+        'total_sent': count(code, sent=True),
+        'awaiting': count(code, sent=True, status='awaiting_response'),
+        'received': count(code, status='received'),
+    } for code in OFFICE_CONFIGS}
+    global_total = count()
+    global_awaiting = count(sent=True, status='awaiting_response')
+    global_received = count(status='received')
 
     return render_template(
         "portal.html",
@@ -1003,6 +1049,12 @@ def index():
     return render_new_letter(office_code)
 
 
+def without_text():
+    """For lists: the text of a letter may hold pictures of several MB and is not shown there."""
+    from sqlalchemy.orm import defer
+    return defer(Document.generated_body), defer(Document.raw_draft)
+
+
 @app.route("/documents")
 @login_required
 def documents():
@@ -1035,12 +1087,14 @@ def documents():
             effective_allowed.append('HUEED')
         query = query.filter(Document.office_code.in_(effective_allowed))
 
-    all_docs = query.order_by(Document.created_at.desc()).all()
+    all_docs = query.options(*without_text()).order_by(Document.created_at.desc()).all()
     from services.letter_builder import load_options
     cover_for = {d.id: o["cover_for"] for d in all_docs if d.render_options
                  for o in [load_options(d) or {}] if o.get("cover_for")}
+    with_text = {i for (i,) in query.with_entities(Document.id).filter(db.func.coalesce(Document.generated_body, "") != "")}
     return render_template(
         "documents.html",
+        with_text=with_text,
         documents=all_docs,
         cover_for=cover_for,
         now=datetime.now(),
@@ -1083,7 +1137,7 @@ def tracking():
             effective_allowed.append('HUEED')
         query = query.filter(Document.office_code.in_(effective_allowed))
 
-    all_docs = query.order_by(Document.created_at.desc()).all()
+    all_docs = query.options(*without_text()).order_by(Document.created_at.desc()).all()
 
     total_sent = 0
     awaiting_response = 0

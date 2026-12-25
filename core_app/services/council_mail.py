@@ -80,7 +80,7 @@ SUBJECTS = {"invite": "دعوة لحضور", "update": "تحديث موعد", "r
 
 
 def build(kind, x):
-    """x: name, title, council, day_text, time, place, text, topics [(n, section, title)], link, reply, address, reply_to, ics, file."""
+    """x: name, title, council, day_text, time, place, text, topics [(n, section, title)], link, reply, address, reply_to, ics, calendar, file."""
     m, e = EmailMessage(), html.escape
     m["Subject"] = one_line(f"{SUBJECTS[kind]} {x['title']}")
     if x.get("reply_to"):
@@ -102,6 +102,8 @@ def build(kind, x):
         plain += ["", "جدول الأعمال:", *[f"({n}) {one_line(t)}" for n, _s, t in topics]]
     if asks:
         plain += ["", ask, x["link"], private]
+        if x.get("calendar"):
+            plain += ["", "إضافة الموعد إلى التقويم:", x["calendar"]]
     m.set_content("\n".join(plain + ["", "وتفضلوا بقبول فائق الاحترام والتقدير،"]))
 
     look = x["design"]
@@ -124,6 +126,8 @@ def build(kind, x):
     if asks:
         body += (f'<p>{ask}</p><p>{button("yes", "سأحضر", "background:#0f2744;color:#ffffff")}{button("no", "أعتذر", "background:#ffffff;color:#0f2744")}</p>'
                  f'<p style="font-size:14px;color:#475569">{private}</p>')
+        if x.get("calendar"):
+            body += f'<p><a href="{e(x["calendar"])}" style="color:#0f2744">إضافة الموعد إلى التقويم</a></p>'
     if agenda:
         body += f'<p style="font-weight:bold;margin-bottom:6px">جدول الأعمال</p><table dir="rtl" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:16px">{agenda}</table>'
     body += '<p>وتفضلوا بقبول فائق الاحترام والتقدير،</p></div>'

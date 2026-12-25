@@ -30,7 +30,7 @@ def register(app, h, k):
         x = x if isinstance(x, dict) else {}
         return {"place": str(x.get("place") or ""), "text": str(x.get("text") or ""), "clock": mail.clean_clock(x.get("clock")),
                 "minutes": x.get("minutes") if x.get("minutes") in (30, 60, 90, 120, 180, 240) else 120,
-                "agenda": x.get("agenda", True) is not False, "remind": x.get("remind", True) is not False,
+                "agenda": x.get("agenda", True) is not False, "remind": x.get("remind", True) is not False, "attach": x.get("attach") is True,
                 "reply_to": mail.clean_email(x.get("reply_to")) or "", "base": str(x.get("base") or "")}
 
     def clock_of(m):
@@ -73,10 +73,12 @@ def register(app, h, k):
         s, number = settings(m), k.numbers(m)
         x = {"design": design_of(m.office_code), "name": name, "title": title(m), "council": m.council_name, "time": time_text(m), "place": s["place"], "reply": reply,
              "day_text": f"{minutes.DAYS[m.meeting_date.weekday()]} {minutes.day_text(m.meeting_date)}", "link": link, "reply_to": s["reply_to"],
-             "text": s["text"] if kind in ("invite", "update") else "", "file": file, "topics": [], "ics": None}
+             "text": s["text"] if kind in ("invite", "update") else "", "file": file, "topics": [], "ics": None, "calendar": ""}
         if s["agenda"] and kind in ("invite", "update"):
             x["topics"] = [(number[t.id], t.section, t.title) for t in m.topics if t.id in number and not t.skipped]
         if kind != "minutes" and clock_of(m):
+            x["calendar"] = f"{link}/council.ics"
+        if x["calendar"] and s["attach"]:         # a file from an unknown sender is often taken for junk
             x["ics"] = mail.calendar_file({"uid": f"council-{m.id}-{m.created_at:%Y%m%d%H%M%S}@horus-council", "day": m.meeting_date, "clock": clock_of(m),
                                            "minutes": s["minutes"], "title": f"{title(m)} - {m.council_name}", "place": s["place"], "link": link})
         return mail.build(kind, x)
@@ -137,7 +139,7 @@ def register(app, h, k):
                 return k.bad("بريد استقبال الردود غير صحيح.")
             m.options = json.dumps({**k.load(m.options), "invite": {
                 "place": k.clean(s.get("place"), 300), "text": k.clean(s.get("text"), 2000), "clock": mail.clean_clock(s.get("clock")),
-                "minutes": s.get("minutes"), "agenda": bool(s.get("agenda")), "remind": bool(s.get("remind")), "reply_to": reply_to,
+                "minutes": s.get("minutes"), "agenda": bool(s.get("agenda")), "remind": bool(s.get("remind")), "attach": s.get("attach") is True, "reply_to": reply_to,
                 "base": settings(m)["base"]}}, ensure_ascii=False)
             o = k.load(m.options)
             if o["invite"]["clock"] == mail.guess_clock(m.meeting_time):
@@ -264,6 +266,8 @@ def register(app, h, k):
 
     @app.route("/i/<token>/council.ics")
     def council_calendar(token):
+        if token == "preview":
+            return council_invitation(token)
         i, p, m = mine_or_404(token)
         if not clock_of(m):
             abort(404)

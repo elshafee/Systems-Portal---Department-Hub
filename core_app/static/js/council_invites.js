@@ -21,10 +21,10 @@
   function fill() {
     const s = d.settings;
     for (const k of ['place', 'clock', 'text', 'minutes', 'reply_to']) if (document.activeElement !== form[k]) form[k].value = s[k];
-    form.agenda.checked = s.agenda; form.remind.checked = s.remind; form.reply_to.placeholder = d.me || ''; $('ivNoMail').hidden = d.configured;
+    form.agenda.checked = s.agenda; form.remind.checked = s.remind; form.attach.checked = s.attach; form.reply_to.placeholder = d.me || ''; $('ivNoMail').hidden = d.configured;
   }
   const body = () => ({ action: 'save', emails: [...typed].map(([id, email]) => ({ id, email })), settings: { place: form.place.value, clock: form.clock.value, text: form.text.value,
-    minutes: +form.minutes.value, agenda: form.agenda.checked, remind: form.remind.checked, reply_to: form.reply_to.value } });
+    minutes: +form.minutes.value, agenda: form.agenda.checked, remind: form.remind.checked, attach: form.attach.checked, reply_to: form.reply_to.value } });
   let dirty = false;
   async function save() {                       // one at a time, and nothing typed meanwhile is lost
     clearTimeout(timer);

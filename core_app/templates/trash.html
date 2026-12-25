@@ -2,7 +2,7 @@
 {% block title %}Recycle Bin{% endblock %}
 {% block page_title %}Recycle Bin{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}?v=1">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}">
 <div class="rg">
   <div class="rg-head"><div><h2>سلة المحذوفات</h2><p class="lead-text">يحتفظ كل مستند هنا بملفاته ورقمه. لا يُستخدم الرقم مرة أخرى إلا بعد الحذف النهائي.</p></div></div>
   {% macro row(kind, id, code, title, at, by) %}

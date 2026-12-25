@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}?v=5">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/loading.css') }}?v=1">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/loading.css') }}">
 {% include "_council_theme.html" %}
 <style>
   body { margin:0; background:#f5f4f0; font-family:'Times New Roman',Times,serif; color:#0f2744; padding:20px 14px; font-size:18px; line-height:1.6; }
@@ -14,7 +14,7 @@
   textarea { width:100%; box-sizing:border-box; font:17px 'Times New Roman',serif; padding:8px; margin-top:4px; border:1px solid #94a3b8; } label { display:block; margin-top:12px; }
   .state { padding:10px 14px; border-right:4px solid #1a7a4a; background:#e8f8f1; margin:18px 0; } .state.no { border-color:#c0392b; background:#fff0f0; } a { color:#1a5fa8; }
 </style></head><body><main>
-<div class="dept-logos">{% for l in council_design(m.office_code).logos %}<img src="{{ url_for('static', filename='assets/logos/' ~ l ~ '.png') }}" alt="">{% endfor %}</div>
+<div class="dept-logos">{% for l in council_design(m.office_code).logos %}<img src="{{ url_for('static', filename='assets/logos/' ~ l ~ '.webp') }}" alt="">{% endfor %}</div>
 <h1>{{ title }}</h1><p class="sub">{{ m.council_name }}</p>
 <p>السيد/ة <strong>{{ p.name }}</strong></p>
 <table><tr><td>التاريخ</td><td>{{ day }}</td></tr>{% if time %}<tr><td>الساعة</td><td>{{ time }}</td></tr>{% endif %}{% if place %}<tr><td>المكان</td><td>{{ place }}</td></tr>{% endif %}</table>
@@ -29,4 +29,4 @@
 {% if picked and not i.reply %}<p class="sub" style="margin:8px 0 0">اضغط الزر لتأكيد الرد.</p>{% endif %}
 <label for="note">سبب الاعتذار (اختياري)</label><textarea id="note" name="note" rows="2" maxlength="500">{{ i.note or '' }}</textarea></form>
 {% if topics %}<h2>جدول الأعمال</h2><table>{% set ns = namespace(s=none) %}{% for n, s, t in topics %}{% if s != ns.s %}{% set ns.s = s %}{% if s %}<tr class="sec"><td colspan="2">{{ s }}</td></tr>{% endif %}{% endif %}<tr><td>({{ n }})</td><td>{{ t }}</td></tr>{% endfor %}</table>{% endif %}
-{% endif %}</main><script src="{{ url_for('static', filename='js/loading.js') }}?v=2"></script></body></html>
+{% endif %}</main><script>window.LOAD_FORMS = true;</script><script src="{{ url_for('static', filename='js/loading.js') }}"></script></body></html>
