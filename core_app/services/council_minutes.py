@@ -6,6 +6,7 @@ then a table of topics and decisions under each committee's bar, in the departme
 
 import io
 import re
+import zlib
 
 from docx import Document
 from docx.oxml import OxmlElement, parse_xml
@@ -37,6 +38,25 @@ def opening_parts(m):
     if m["chair"]:
         parts.append((f"، وبرئاسة {m['chair']}", False))
     return parts + [("، وعضوية كل من السادة الآتية أسماؤهم:" if m["members"] else ".", False)]
+
+
+def mark(paragraph, name):
+    """Name a paragraph, so that a click on it in the page preview opens what it came from."""
+    ident = f'{nsdecls("w")} w:id="{100000 + zlib.crc32(name.encode()) % 800000}"'
+    paragraph.append(parse_xml(f'<w:bookmarkStart {ident} w:name="_edit_{name}"/>'))
+    paragraph.append(parse_xml(f"<w:bookmarkEnd {ident}/>"))
+    return paragraph
+
+
+def clean_blocks(raw):
+    """Paragraphs added by hand to the minutes: [{place: before|after the topics, title, text}]."""
+    out = []
+    for b in raw if isinstance(raw, list) else []:
+        if isinstance(b, dict):
+            title, text = " ".join(str(b.get("title") or "").split())[:300], str(b.get("text") or "").strip()[:10000]
+            if title or text:
+                out.append({"place": "before" if b.get("place") == "before" else "after", "title": title, "text": text})
+    return out[:12]
 
 
 def opening_text(m):
@@ -241,9 +261,10 @@ def numbered(topics, with_skipped=False):
 
 
 def build(template_path, output, code, m):
-    """m: number, year, council_name, date, time, opening, dean, chair, members, topics, signers, with_skipped, show_votes, design."""
+    """m: number, year, council_name, date, time, opening, dean, chair, members, topics, signers, with_skipped, show_votes, design;
+    optional: blocks, qr {address, box, size, place}, mark."""
     from services import word_editor as we
-    from services.signatures import arrange, signer_lines
+    from services.signatures import arrange, place_qr, qr_item, signer_lines
 
     doc, number = _letterhead(template_path, code)
     end = doc.element.body.find(qn("w:sectPr"))
@@ -276,7 +297,12 @@ def build(template_path, output, code, m):
             after=6,
         )
     )
-    add(_para(opening_parts(m), 13.5, "both", after=6, line=1.1))
+    marks = m.get("mark", False)
+
+    def named(paragraph, name):
+        return mark(paragraph, name) if marks else paragraph
+
+    add(named(_para(opening_parts(m), 13.5, "both", after=6, line=1.1), "opening"))
 
     if m["members"]:
         w = [600, 0, 1900, 2300]
@@ -301,6 +327,20 @@ def build(template_path, output, code, m):
         ]
         add(_table(w, [head] + rows))
 
+    def add_blocks(place):
+        for i, b in enumerate(m.get("blocks") or []):
+            if b["place"] != place:
+                continue
+            add(_para("", 6, before=6, keep=True))
+            if b["title"]:
+                bar = named(_para(b["title"], 14, "center", before=2, after=2, keep=True), f"block_{i}")
+                add(_table([width], [_row([_cell(width, [bar], GOLD, True)])]))
+                add(_para("", 4, keep=True))
+            lines = [line for line in b["text"].splitlines() if line.strip()]
+            for line in lines:
+                add(named(_para(" ".join(line.split()), 13, "both", after=4, line=1.1), f"block_{i}"))
+
+    add_blocks("before")
     label = 1900
     w = [label, width - label]
     section, rows, first = object(), [], True
@@ -346,10 +386,13 @@ def build(template_path, output, code, m):
                 f"\n(التصويت: {t['votes']['yes']} موافق، {t['votes']['no']} غير موافق، {t['votes']['abstain']} ممتنع)"
             )
         title = _text_paragraphs(t["title"], bullet=True, keep=True)
+        named(title[0], f"title_{t.get('id')}")
         for i, name in enumerate(t["files"], 1):
             title.append(
                 _para(f"مرفق{f' {i}' if len(t['files']) > 1 else ''}: {name}", 11, "right", keep=True, indent=300)
             )
+        answer = _text_paragraphs(decision)
+        named(answer[0], f"decision_{t.get('id')}")
         long = len(t["title"]) > 1500
         rows.append(
             _row(
@@ -366,12 +409,13 @@ def build(template_path, output, code, m):
         )
         rows.append(
             _row(
-                [_cell(w[0], [_para("القرار", 12.5, "center")], GOLD, True), _cell(w[1], _text_paragraphs(decision))],
+                [_cell(w[0], [_para("القرار", 12.5, "center")], GOLD, True), _cell(w[1], answer)],
                 height=560 if decision.strip() else 1000,
                 split=len(decision) > 1500,
             )
         )
     flush()
+    add_blocks("after")
 
     signatures = [
         {
@@ -381,6 +425,9 @@ def build(template_path, output, code, m):
         }
         for i, s in enumerate(m["signers"])
     ]
+    qr = m.get("qr") or {}
+    if qr.get("address") and not qr.get("box"):
+        signatures.append(qr_item(doc, qr["address"], qr.get("size"), qr.get("place")))
     if signatures:
         add(_para("", 6, before=6, keep=True))
         add(arrange(width, signatures, m.get("mark", False)))
@@ -393,6 +440,8 @@ def build(template_path, output, code, m):
     for t in doc.element.body.iter(qn("w:r")):
         we._set_run_font(Run(t, None))
     we.isolate_latin_phrases(doc)
+    if qr.get("address") and qr.get("box"):
+        place_qr(doc, qr["address"], qr["box"])
     doc.save(output)
 
 
@@ -463,6 +512,12 @@ def read_docx(data):
             elif topics and not topics[-1]["decision"]:
                 topics[-1]["decision"] = body
     return {"members": members, "topics": topics}
+
+
+def first_words(data):
+    """The paragraphs of a Word file outside its tables: number, date and opening of the meeting."""
+    doc = Document(io.BytesIO(data))
+    return "\n".join(p.text for p in doc.paragraphs if p.text.strip())[:6000]
 
 
 def read_lines(text):

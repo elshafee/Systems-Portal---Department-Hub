@@ -6,8 +6,13 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}">
 {% include "_council_theme.html" %}
 <div class="rg">
-  <div class="rg-head"><div><h2>المجلس رقم <span id="headNo">{{ m.number }}</span> <span class="rg-tag" style="background:var(--bar);color:var(--bar-text)">{{ council_design(m.office_code).name }}</span></h2><p class="lead-text"><a href="{{ url_for('council_list') }}">كل الاجتماعات</a> · يُحفظ كل تغيير تلقائياً <span id="saveNote" class="saved" role="status"></span></p></div>
-    <a class="btn btn-navy" href="{{ url_for('council_present', meeting_id=m.id) }}"><i class="bi bi-easel2"></i> العرض على المجلس</a></div>
+  <a class="back-link" href="{{ url_for('council_list') }}"><i class="bi bi-arrow-right" aria-hidden="true"></i> اجتماعات المجلس</a>
+  <div class="rg-head"><div><h2>المجلس رقم <span id="headNo">{{ m.number }}</span> <span class="rg-tag" style="background:var(--bar);color:var(--bar-text)">{{ council_design(m.office_code).name }}</span></h2><p class="lead-text">يُحفظ كل تغيير تلقائياً <span id="saveNote" class="saved" role="status"></span></p></div>
+    <div class="d-flex gap-2 flex-wrap">{% if archive %}<a class="btn btn-light border" href="{{ url_for('council_original', meeting_id=m.id) }}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-text"></i> عرض الأصل</a>{% endif %}
+      {% if can_resume %}<form method="post" action="{{ url_for('council_resume', meeting_id=m.id) }}" onsubmit="return confirm('استئناف الجلسة؟ سيعود العرض والتصويت عند الأعضاء.')"><button class="btn btn-light border"><i class="bi bi-play"></i> استئناف الجلسة</button></form>{% endif %}
+      <a class="btn btn-navy" id="presentBtn" href="{{ url_for('council_present', meeting_id=m.id) }}" {{ 'hidden' if not data.can_present }}><i class="bi bi-easel2"></i> العرض على المجلس</a></div></div>
+  {% if archive %}<p class="ar-note"><i class="bi bi-archive"></i> مجلس من الأرشيف{% if archive.code %}، رقم محضره <span class="rg-code">{{ archive.code }}</span>{% endif %}. المرجع هو الأصل الممسوح.</p>{% endif %}
+  <p class="ar-note" id="overNote" {{ 'hidden' if data.can_present or m.status != 'draft' }}><i class="bi bi-clock-history"></i> مضى موعد هذا الاجتماع، لذلك لا يظهر زر العرض. إذا تأجل، غيّر تاريخه من «البيانات والأعضاء».</p>
   <div class="ag-tabs" role="tablist">
     <button type="button" role="tab" data-tab="topics">الموضوعات</button><button type="button" role="tab" data-tab="details">البيانات والأعضاء</button><button type="button" role="tab" data-tab="invites">الدعوات</button><button type="button" role="tab" data-tab="minutes">المحضر</button>
   </div>
@@ -16,6 +21,7 @@
     <div class="d-flex gap-2 flex-wrap mb-2"><button type="button" class="btn btn-navy" id="addTopic"><i class="bi bi-plus-lg"></i> إضافة موضوع</button>
       <button type="button" class="btn btn-light border" id="pasteTopics">لصق عدة موضوعات</button>
       <label class="btn btn-light border mb-0"><i class="bi bi-file-earmark-word"></i> استيراد من محضر Word<input type="file" id="importFile" accept=".docx" hidden></label></div>
+    <div class="ar-note" id="carry" hidden><span></span> <button type="button" class="btn btn-sm btn-navy">إضافتها إلى هذا الاجتماع</button></div>
     <div id="agenda"></div>
   </section>
 
@@ -64,13 +70,26 @@
     <div class="rg-card"><div class="d-flex gap-3 flex-wrap align-items-end justify-content-between">
       <div>
         <label class="d-block"><input type="checkbox" id="withSkipped"> إدراج الموضوعات المؤجلة وكتابة «تأجل عرض الموضوع»</label>
-        <label class="d-block"><input type="checkbox" id="showVotes"> كتابة عدد الأصوات تحت القرار</label></div>
+        <label class="d-block"><input type="checkbox" id="showVotes"> كتابة عدد الأصوات تحت القرار</label>
+        <label class="d-block"><input type="checkbox" id="showMembers"> جدول الحضور</label>
+        <label class="d-block"><input type="checkbox" id="showFiles"> أسماء المرفقات تحت كل موضوع</label></div>
       <form method="post" action="{{ url_for('council_issue', meeting_id=m.id) }}" class="d-flex gap-2 align-items-end flex-wrap" id="issueForm">
         {% if doc %}<div>صدر برقم <span class="rg-code">{{ doc.full_code }}</span> <span class="rg-tag {{ 'ok' if doc.status == 'approved' else 'wait' }}">{{ {'approved': 'معتمد', 'rejected': 'مرفوض'}.get(doc.status, 'بانتظار الاعتماد') }}</span></div><button class="btn btn-navy">تحديث المحضر الصادر</button>
         {% else %}<div><label class="f" for="serial">رقم المحضر</label><input class="form-control" id="serial" name="serial" inputmode="numeric" placeholder="تلقائي" style="width:110px"></div><button class="btn btn-navy">إصدار المحضر برقم</button>{% endif %}
         <a class="btn btn-light border" id="wordMinutes" href="{{ url_for('council_preview', meeting_id=m.id, download=1) }}"><i class="bi bi-file-earmark-word"></i> Word</a>
         <button type="button" class="btn btn-light border" id="printMinutes"><i class="bi bi-printer"></i> حفظ PDF</button></form>
-    </div></div>
+    </div>
+      {% if own_file %}<div class="ar-note mt-3 mb-0">المحضر المعروض ملف Word عدّلته ورفعته. التعديلات التي تجريها هنا لا تظهر فيه.
+        <form class="d-inline" method="post" action="{{ url_for('council_own_minutes', meeting_id=m.id) }}" onsubmit="return confirm('الرجوع إلى نسخة النظام؟ سيُحذف ملف Word المعدّل نهائياً.')"><input type="hidden" name="remove" value="1"><button class="btn btn-sm btn-light border">الرجوع إلى نسخة النظام</button></form></div>{% endif %}
+      <div class="mn-edit"><strong>تعديل المحضر</strong>
+        <span id="mnTools" class="d-contents" {{ 'hidden' if own_file }}><button type="button" class="btn btn-sm btn-light border" id="mnTopic"><i class="bi bi-plus-lg"></i> موضوع</button>
+        <button type="button" class="btn btn-sm btn-light border" id="mnBlock"><i class="bi bi-text-paragraph"></i> فقرة إضافية</button>
+        <label class="mb-0"><input type="checkbox" id="qrOn"> رمز QR للتحقق</label>
+        <label class="mb-0" id="qrSizeBox" hidden>حجمه <input type="range" id="qrSize" min="45" max="200" step="0.5" style="width:120px;direction:ltr"></label>
+        <button type="button" class="btn btn-sm btn-light border" id="qrBack" hidden><i class="bi bi-arrow-counterclockwise"></i> مكان الرمز الأصلي</button></span>
+        {% if doc %}<form method="post" enctype="multipart/form-data" action="{{ url_for('council_own_minutes', meeting_id=m.id) }}" id="ownForm"><label class="btn btn-sm btn-light border mb-0"><i class="bi bi-upload"></i> رفع نسخة Word معدّلة<input type="file" name="file" accept=".docx" hidden></label></form>{% endif %}
+      </div>
+      <p class="hint mb-0" {{ 'hidden' if own_file }}>اضغط على أي موضوع أو قرار أو فقرة في الصفحة لتعديلها أو حذفها.{% if doc %} ثم اضغط «تحديث المحضر الصادر» ليأخذ الملف المرقّم التعديل.{% endif %}</p></div>
     <div class="mn-view"><div class="text-center" id="pagesNote"></div><div id="pages" dir="ltr"></div></div>
   </section>
 </div>
@@ -88,7 +107,12 @@
     <label>الترتيب<select class="form-select form-select-sm" id="docSort"><option value="new">التاريخ: الأحدث أولاً</option><option value="old">التاريخ: الأقدم أولاً</option></select></label></div>
   <div class="at-found" id="found"></div></div>
   <p class="saved err mt-2 mb-0" id="tdError" role="alert"></p>
-  <div class="d-flex gap-2 mt-3"><button class="btn btn-navy" id="tdSave">حفظ</button><button type="button" class="btn btn-light border" id="tdCancel">إلغاء</button></div></form></dialog>
+  <div class="d-flex gap-2 mt-3"><button class="btn btn-navy" id="tdSave">حفظ</button><button type="button" class="btn btn-outline-danger order-last ms-0 me-auto" id="tdDelete">حذف الموضوع</button><button type="button" class="btn btn-light border" id="tdCancel">إلغاء</button></div></form></dialog>
+<dialog class="rg" id="blockDialog" aria-labelledby="bkHead"><form id="blockForm"><h2 id="bkHead" style="margin-bottom:12px"></h2>
+  <div id="bkMore"><label class="f" for="bkTitle">العنوان (اختياري)</label><input class="form-control mb-2" id="bkTitle" maxlength="300">
+  <label class="f" for="bkPlace">المكان</label><select class="form-select mb-2" id="bkPlace"><option value="after">بعد الموضوعات</option><option value="before">قبل الموضوعات</option></select></div>
+  <label class="f" for="bkText">النص</label><textarea class="form-control" id="bkText" rows="7" maxlength="10000"></textarea><div class="hint" id="bkHint"></div>
+  <div class="d-flex gap-2 mt-3"><button class="btn btn-navy">حفظ</button><button type="button" class="btn btn-light border" onclick="this.closest('dialog').close()">إلغاء</button><button type="button" class="btn btn-outline-danger me-auto" id="bkDelete">حذف الفقرة</button></div></form></dialog>
 <dialog class="rg" id="ivDialog" aria-label="معاينة الرسالة"><iframe id="ivFrame" title="معاينة الرسالة" sandbox style="width:100%;height:min(68vh,640px);border:1px solid #cbd5e1;background:#fff"></iframe><button type="button" class="btn btn-light border mt-2" onclick="this.closest('dialog').close()">إغلاق</button></dialog>
 <dialog class="rg" id="pasteDialog" aria-labelledby="pdTitle"><form id="pasteForm"><h2 id="pdTitle"></h2><p class="hint" id="pdHint"></p><textarea class="form-control" id="pasteText" rows="11" aria-labelledby="pdTitle" required></textarea><p class="saved err mt-2 mb-0" id="pdError" role="alert"></p>
   <div class="d-flex gap-2 mt-3"><button class="btn btn-navy">إضافة</button><button type="button" class="btn btn-light border" onclick="this.closest('dialog').close()">إلغاء</button></div></form></dialog>

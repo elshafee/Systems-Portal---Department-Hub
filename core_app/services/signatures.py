@@ -11,7 +11,7 @@ from zlib import crc32
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
-from docx.shared import Cm, Pt
+from docx.shared import Cm, Emu, Pt
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
@@ -37,6 +37,39 @@ def clean_place(raw):
     return [min(max(x, 0), 600), min(max(y, 0), 650), min(max(w, 0), 600)] if x == x and y == y and w == w else None
 
 
+QR_SIZE = (45, 200)  # points: smaller does not scan from paper, bigger hides the page
+QR_USUAL = Cm(2.1).pt
+PAGE = (595.3, 841.9)  # A4 in points
+
+
+def clean_size(raw):
+    """The side of the QR code in points, or None for the usual one."""
+    try:
+        size = round(float(raw), 1)
+    except (TypeError, ValueError):
+        return None
+    return min(max(size, QR_SIZE[0]), QR_SIZE[1]) if size == size else None
+
+
+def clean_box(raw):
+    """["first" or "last" page, left, top, side] of a QR code placed freely on the page, or None."""
+    if not isinstance(raw, (list, tuple)) or len(raw) != 4:
+        return None
+    try:
+        x, y = round(float(raw[1]), 1), round(float(raw[2]), 1)
+    except (TypeError, ValueError):
+        return None
+    size = clean_size(raw[3])
+    if size is None or x != x or y != y:
+        return None
+    return [
+        "last" if raw[0] == "last" else "first",
+        round(min(max(x, 0), PAGE[0] - size), 1),
+        round(min(max(y, 0), PAGE[1] - size), 1),
+        size,
+    ]
+
+
 def clean_signers(raw):
     """[{title, name, place?}] from a form or from the saved options; empty rows are dropped."""
     out = []
@@ -56,6 +89,8 @@ def clean_main(raw):
         "titles": clean_titles(raw.get("titles")),
         "place": clean_place(raw.get("place")),
         "qr": clean_place(raw.get("qr")),
+        "qr_box": clean_box(raw.get("qr_box")),
+        "qr_size": clean_size(raw.get("qr_size")),
     }
     return {k: v for k, v in found.items() if v}
 
@@ -265,9 +300,17 @@ def arrange(width_dxa, items, mark=False):
 
 def add_signers(doc, signers, main=None, qr_address=None, mark=False):
     """All the signatures of a finished letter, and its QR code."""
+    extra = clean_main(main)
+    free = extra.get("qr_box") if qr_address else None
+    _add_signers(doc, clean_signers(signers), extra, None if free else qr_address, mark)
+    if free:
+        place_qr(doc, qr_address, free)
+
+
+def _add_signers(doc, signers, extra, qr_address, mark):
     from services.word_editor import _text_width_dxa
 
-    signers, extra = clean_signers(signers), clean_main(main)
+    size = extra.get("qr_size") or QR_USUAL
     table, lines = _main_signature(doc)
     if extra.get("titles") and lines:
         for title in extra["titles"].split("\n"):  # under the first position, above the name
@@ -278,7 +321,7 @@ def add_signers(doc, signers, main=None, qr_address=None, mark=False):
     dragged = bool(extra.get("place") or (extra.get("qr") and qr_address) or any(s.get("place") for s in signers))
     if not signers and not dragged:  # the template's own signature stays as it is
         if qr_address:
-            add_qr(doc, qr_address, mark)
+            add_qr(doc, qr_address, mark, size)
         if mark and lines:
             mark_block(lines, "main")
         return
@@ -292,9 +335,7 @@ def add_signers(doc, signers, main=None, qr_address=None, mark=False):
         )
     if dragged and qr_address:
         place = extra.get("qr") or [_text_width_dxa(doc) / 20 * 0.75, 8, 0]
-        items.append(
-            {"name": "qr", "paragraphs": _qr_paragraphs(doc, qr_address), "place": place, "height": 72, "width": 82}
-        )
+        items.append(qr_item(doc, qr_address, size, place))
     grid = arrange(_text_width_dxa(doc), items, mark)
     if table is not None:
         table._element.addprevious(grid)
@@ -306,7 +347,7 @@ def add_signers(doc, signers, main=None, qr_address=None, mark=False):
         grid.addnext(end)
         Paragraph(end, None).paragraph_format.space_after = Pt(0)
     if qr_address and not dragged:
-        add_qr(doc, qr_address, mark)
+        add_qr(doc, qr_address, mark, size)
 
 
 def qr_png(address):
@@ -321,24 +362,64 @@ def qr_png(address):
     return out
 
 
-def _fill_qr(picture, caption, address):
+def _fill_qr(picture, caption, address, size=QR_USUAL):
     from services.word_editor import _set_run_font
 
-    picture.add_run().add_picture(qr_png(address), width=Cm(2.1))
+    picture.add_run().add_picture(qr_png(address), width=Emu(round(size * 12700)))
     run = caption.add_run("امسح الرمز للتحقق من الخطاب")
     _set_run_font(run, size_pt=8)
     run._r.get_or_add_rPr().append(OxmlElement("w:rtl"))
 
 
-def _qr_paragraphs(doc, address):
+def _qr_paragraphs(doc, address, size=QR_USUAL):
     picture, caption = doc.add_paragraph(), doc.add_paragraph()
-    _fill_qr(picture, caption, address)
+    _fill_qr(picture, caption, address, size)
     for p in (picture, caption):
         p._p.getparent().remove(p._p)
     return [picture._p, caption._p]
 
 
-def add_qr(doc, address, mark=False):
+def qr_item(doc, address, size=None, place=None):
+    """The QR code as one of the blocks of arrange()."""
+    size = size or QR_USUAL
+    return {
+        "name": "qr",
+        "paragraphs": _qr_paragraphs(doc, address, size),
+        "place": place,
+        "height": size + 12.5,
+        "width": max(82, size + 8),
+    }
+
+
+def place_qr(doc, address, box):
+    """The QR code over the page itself, measured from the page's top left corner: it moves nothing, so it can
+    stand beside the logos or in the margin. The bookmark tells the page preview where it belongs."""
+    page, x, y, size = clean_box(box)
+    body = doc.element.body
+    paragraphs = body.findall(qn("w:p"))
+    holder = Paragraph(paragraphs[-1 if page == "last" else 0], doc._body) if paragraphs else doc.add_paragraph()
+    run = holder.add_run()
+    run.add_picture(qr_png(address), width=Emu(round(size * 12700)))
+    inline = run._r.find(".//" + qn("wp:inline"))
+    anchor = parse_xml(
+        f'<wp:anchor {nsdecls("wp")} distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251700000" '
+        'behindDoc="0" locked="0" layoutInCell="0" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
+        f'<wp:positionH relativeFrom="page"><wp:posOffset>{round(x * 12700)}</wp:posOffset></wp:positionH>'
+        f'<wp:positionV relativeFrom="page"><wp:posOffset>{round(y * 12700)}</wp:posOffset></wp:positionV></wp:anchor>'
+    )
+    for child in list(inline):
+        anchor.append(child)
+        if child.tag == qn("wp:extent"):
+            anchor.append(parse_xml(f'<wp:effectExtent {nsdecls("wp")} l="0" t="0" r="0" b="0"/>'))
+            anchor.append(parse_xml(f"<wp:wrapNone {nsdecls('wp')}/>"))
+    inline.getparent().replace(inline, anchor)
+    name = "_".join(str(round(v * 10)) for v in (x, y, size))
+    ident = f'{nsdecls("w")} w:id="8999"'
+    run._r.addprevious(parse_xml(f'<w:bookmarkStart {ident} w:name="_qrbox_{page}_{name}"/>'))
+    run._r.addnext(parse_xml(f"<w:bookmarkEnd {ident}/>"))
+
+
+def add_qr(doc, address, mark=False, size=QR_USUAL):
     """In the empty place beside a single signature, otherwise on its own line under the letter."""
     table, _main = _main_signature(doc)
     empty = next((c for c in table.rows[0].cells if not c.text.strip()), None) if table is not None else None
@@ -354,6 +435,6 @@ def add_qr(doc, address, mark=False):
         p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
     picture.paragraph_format.space_before = Pt(8)
     picture.paragraph_format.keep_with_next = True
-    _fill_qr(picture, caption, address)
+    _fill_qr(picture, caption, address, size)
     if mark:
         mark_block([picture._p, caption._p], "qr")

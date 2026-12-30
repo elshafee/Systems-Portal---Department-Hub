@@ -57,119 +57,7 @@
   }
 
   // ── files ──
-  const openPdf = (bytes) => pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-  const toJpeg = (canvas, q) =>
-    new Promise((ok, no) =>
-      canvas.toBlob(
-        async (b) => (b ? ok(new Uint8Array(await b.arrayBuffer())) : no(new Error('jpeg'))),
-        'image/jpeg',
-        q,
-      ),
-    );
-
-  /* Minimal PDF with one JPEG per page. pages: [{jpeg, pw, ph (pixels), w, h (points)}] */
-  function imagesToPdf(pages) {
-    const enc = new TextEncoder(),
-      parts = [],
-      offs = [];
-    let pos = 0;
-    const add = (d) => {
-      const b = typeof d === 'string' ? enc.encode(d) : d;
-      parts.push(b);
-      pos += b.length;
-    };
-    const obj = (n, ...body) => {
-      offs[n] = pos;
-      add(n + ' 0 obj\n');
-      body.forEach(add);
-      add('\nendobj\n');
-    };
-    add('%PDF-1.4\n');
-    obj(1, '<</Type/Catalog/Pages 2 0 R>>');
-    obj(2, `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}]>>`);
-    pages.forEach((p, i) => {
-      const n = 3 + i * 3,
-        w = p.w.toFixed(2),
-        h = p.h.toFixed(2),
-        draw = `q ${w} 0 0 ${h} 0 0 cm /I Do Q`;
-      obj(
-        n,
-        `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Resources<</XObject<</I ${n + 2} 0 R>>>>/Contents ${n + 1} 0 R>>`,
-      );
-      obj(n + 1, `<</Length ${draw.length}>>stream\n${draw}\nendstream`);
-      obj(
-        n + 2,
-        `<</Type/XObject/Subtype/Image/Width ${p.pw}/Height ${p.ph}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${p.jpeg.length}>>stream\n`,
-        p.jpeg,
-        '\nendstream',
-      );
-    });
-    const xref = pos;
-    add(
-      `xref\n0 ${offs.length}\n0000000000 65535 f \n` +
-        offs
-          .slice(1)
-          .map((o) => String(o).padStart(10, '0') + ' 00000 n \n')
-          .join(''),
-    );
-    add(`trailer\n<</Size ${offs.length}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`);
-    const out = new Uint8Array(pos);
-    let at = 0;
-    parts.forEach((b) => {
-      out.set(b, at);
-      at += b.length;
-    });
-    return out;
-  }
-
-  async function imageFileToPdf(file) {
-    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    const k = Math.min(1, 3300 / Math.max(bmp.width, bmp.height)),
-      c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * k);
-    c.height = Math.round(bmp.height * k);
-    const g = c.getContext('2d');
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, c.width, c.height);
-    g.drawImage(bmp, 0, 0, c.width, c.height);
-    const fit = Math.min(
-      (c.width > c.height ? 841.89 : 595.28) / c.width,
-      (c.width > c.height ? 595.28 : 841.89) / c.height,
-    );
-    return imagesToPdf([
-      { jpeg: await toJpeg(c, 0.88), pw: c.width, ph: c.height, w: c.width * fit, h: c.height * fit },
-    ]);
-  }
-
-  /* Redraw a scan that is too big to upload as lighter page images. */
-  async function shrink(pdf) {
-    for (const [dpi, q] of [
-      [200, 0.7],
-      [150, 0.65],
-      [120, 0.55],
-      [100, 0.45],
-    ]) {
-      const pages = [];
-      let total = 0;
-      for (let i = 1; i <= pdf.numPages && total < C.maxBytes; i++) {
-        const page = await pdf.getPage(i),
-          base = page.getViewport({ scale: 1 });
-        const scale = Math.min(dpi / 72, (dpi * 11.7) / Math.max(base.width, base.height)),
-          vp = page.getViewport({ scale });
-        const c = document.createElement('canvas');
-        c.width = Math.round(vp.width);
-        c.height = Math.round(vp.height);
-        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-        const jpeg = await toJpeg(c, q);
-        total += jpeg.length + 600;
-        pages.push({ jpeg, pw: c.width, ph: c.height, w: base.width, h: base.height });
-        c.width = 0;
-        page.cleanup();
-      }
-      if (total < C.maxBytes) return imagesToPdf(pages);
-    }
-    throw new Error('الملف كبير جداً. قسّمه إلى ملفات أصغر أو امسحه بدقة أقل (150‎ dpi).');
-  }
+  const { openPdf, imageFileToPdf } = ScanPdf;
 
   async function load(item) {
     if (item.pdf) return;
@@ -186,7 +74,7 @@
     }
     if (item.bytes.length > C.maxBytes) {
       message('حجم الملف كبير، جارٍ تصغيره…', 'info');
-      item.bytes = await shrink(item.pdf);
+      item.bytes = await ScanPdf.shrink(item.pdf, C.maxBytes);
       item.pdf = await openPdf(item.bytes);
       item.note = 'صُغّر حجم الملف ليناسب الرفع. راجع وضوح الصفحة قبل الحفظ.';
     }

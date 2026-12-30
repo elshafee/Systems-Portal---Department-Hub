@@ -13,6 +13,13 @@ function SignatureForm(firstSigners, firstMain) {
     $('main_signature_hidden').value = JSON.stringify(main);
     $('addSigner').disabled = signers.length >= MAX;
     $('resetPlaces').hidden = !main.place && !main.qr && !signers.some((s) => s.place);
+    $('qrTools').hidden = !$('add_qr').checked;
+    $('qrBack').hidden = !main.qr_box && !main.qr_size;
+    $('qrPageBox').hidden = !main.qr_box;
+    $('qrPage').value = main.qr_box?.[0] || 'first';
+    const side = main.qr_box?.[3] || main.qr_size || 59.5;
+    $('qrSize').value = side;
+    $('qrSizeText').textContent = `${(side / 28.35).toFixed(1)} سم`;
     if (tell) $('signers_hidden').dispatchEvent(new Event('change', { bubbles: true }));
   }
 
@@ -91,14 +98,36 @@ function SignatureForm(firstSigners, firstMain) {
     delete main.qr;
     sync(true);
   });
+  $('add_qr').addEventListener('change', () => sync());
+  $('qrSize').addEventListener('input', () => {
+    const side = Number($('qrSize').value);
+    if (main.qr_box) main.qr_box[3] = side;
+    else main.qr_size = side;
+    sync();
+  });
+  $('qrSize').addEventListener('change', () => sync(true));
+  $('qrPage').addEventListener('change', () => {
+    main.qr_box[0] = $('qrPage').value;
+    sync(true);
+  });
+  $('qrBack').addEventListener('click', () => {
+    delete main.qr_box;
+    delete main.qr_size;
+    delete main.qr;
+    sync(true);
+  });
   set(firstSigners, firstMain);
 
   return {
     set,
-    /** Called by Signatures.drag with {name: [x, y, width]} of every signature on the page. */
+    /** Called by Signatures.drag with {name: [x, y, width]} of every signature, or {qr_box: [page, left, top, side]}. */
     savePlaces(places) {
       if (places.main) main.place = places.main;
       if (places.qr) main.qr = places.qr;
+      if (places.qr_box) {
+        main.qr_box = places.qr_box;
+        delete main.qr;
+      }
       filled().forEach((s, i) => {
         if (places[i]) s.place = places[i];
       });

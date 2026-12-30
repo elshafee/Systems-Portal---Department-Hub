@@ -245,6 +245,27 @@ function numberPages(root) {
   );
 }
 
+// A QR code placed freely belongs to the page, not to the text: the server names its place in a bookmark
+// (_qrbox_<page>_<left>_<top>_<side>, in tenths of a point). It is taken out while the pages are divided.
+function takeFreeQr(root) {
+  return [...root.querySelectorAll('[id^="_qrbox_"]')].flatMap((mark) => {
+    const [, x, y, size] = /^_qrbox_\w+?_(\d+)_(\d+)_(\d+)$/.exec(mark.id) || [];
+    const after = [...(mark.closest('p')?.querySelectorAll('img') || [])].find(
+      (i) => mark.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    if (!size || !after) return [];
+    const img = document.createElement('img');
+    img.src = after.src;
+    img.alt = 'QR';
+    img.className = 'qr-free';
+    img.style.cssText = `position:absolute;left:${x / 10}pt;top:${y / 10}pt;width:${size / 10}pt;height:${size / 10}pt;z-index:3`;
+    const holder = after.parentElement;
+    after.remove();
+    if (holder.tagName === 'DIV' && !holder.children.length) holder.remove();
+    return [{ mark, img }];
+  });
+}
+
 // Turn a .docx into pages inside `host` (used by the letter preview, the minutes and the meeting screen).
 async function renderDocxPages(blob, host) {
   blob = await dropUnusedEvenHeaders(blob);
@@ -265,7 +286,9 @@ async function renderDocxPages(blob, host) {
     pinPageBackgrounds(staging);
     applyWordRtlRules(staging, flags);
     placeFooters(staging);
+    const codes = takeFreeQr(staging);
     paginateSections(staging);
+    codes.forEach(({ mark, img }) => mark.closest('section.docx')?.append(img));
     numberPages(staging);
     host.replaceChildren(...staging.childNodes);
   } finally {
@@ -310,7 +333,7 @@ function printDocxPages(inner, name) {
   // Copy the live nodes, never innerHTML: the renderer puts each picture in a <div> inside
   // its <p>, which the HTML parser would split apart (logos lose centring and move down).
   doc.body.replaceChildren(...Array.from(inner.childNodes).map((n) => doc.importNode(n, true)));
-  doc.querySelectorAll('.sig-handle, .sig-guide').forEach((n) => n.remove()); // screen-only frames
+  doc.querySelectorAll('.sig-handle, .sig-guide, .edit-spot').forEach((n) => n.remove()); // screen-only frames
   while (doc.body.lastChild && doc.body.lastChild.nodeType === 3) doc.body.lastChild.remove();
   const imgs = Array.from(doc.images);
   Promise.all(

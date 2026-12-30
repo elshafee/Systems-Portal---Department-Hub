@@ -6,18 +6,23 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}">
 <div class="rg">
   <div class="rg-head"><div><h2>اجتماعات المجلس</h2><p class="lead-text">جهّز الموضوعات، واعرضها على الحاضرين، ثم أصدر المحضر.</p></div>
-    <button type="button" class="btn btn-navy" onclick="document.getElementById('newMeeting').showModal()"><i class="bi bi-plus-lg"></i> اجتماع جديد</button></div>
+    <div class="d-flex gap-2 flex-wrap"><a class="btn btn-light border" href="{{ url_for('council_decisions') }}"><i class="bi bi-search"></i> سجل القرارات</a>
+    <a class="btn btn-light border" href="{{ url_for('council_archive') }}"><i class="bi bi-archive"></i> إضافة مجلس سابق</a>
+    <button type="button" class="btn btn-navy" onclick="document.getElementById('newMeeting').showModal()"><i class="bi bi-plus-lg"></i> اجتماع جديد</button></div></div>
   <div class="rg-card">
+  {% if meetings|length > 1 %}<div class="cl-filter mb-3"><input type="search" class="form-control" id="cFind" placeholder="ابحث برقم المجلس أو اسمه أو رقم المحضر" aria-label="بحث">
+    <select class="form-select" id="cYear" aria-label="العام الأكاديمي"><option value="">كل الأعوام</option>{% for y in meetings|map(attribute='academic_year')|select|unique|sort(reverse=true) %}<option>{{ y }}</option>{% endfor %}</select>
+    <select class="form-select" id="cState" aria-label="الحالة"><option value="">كل الحالات</option><option value="open">قادمة أو جارية</option><option value="over">منتهية</option><option value="old">من الأرشيف</option></select></div>{% endif %}
   {% if meetings %}<div class="rg-scroll"><table class="rg-table"><thead><tr><th>المجلس</th><th>التاريخ</th><th>الموضوعات</th><th>الحالة</th><th>المحضر</th><th></th></tr></thead><tbody>
-    {% for x in meetings %}<tr>
+    {% for x in meetings %}{% set old = is_archive(x) %}{% set shown = can_present(x) %}<tr data-year="{{ x.academic_year or '' }}" data-state="{{ 'old over' if old else 'open' if shown else 'over' }}">
       <td><a href="{{ url_for('council_edit', meeting_id=x.id) }}"><strong>المجلس رقم {{ x.number }}</strong></a><div class="hint">{{ x.council_name }}{% if x.academic_year %} · {{ x.academic_year }}{% endif %}</div></td>
       <td style="white-space:nowrap">{{ days[x.meeting_date.weekday()] }} {{ x.meeting_date.strftime('%d/%m/%Y') }}</td><td>{{ x.topics|length }}</td>
-      <td><span class="rg-tag {{ {'live': 'live', 'closed': 'ok'}.get(x.status, '') }}">{{ {'draft': 'تحضير', 'live': 'الجلسة جارية', 'closed': 'انتهت'}[x.status] }}</span></td>
+      <td>{% if old %}<span class="rg-tag">أرشيف</span>{% elif x.status == 'draft' and not shown %}<span class="rg-tag wait">مضى موعده</span>{% else %}<span class="rg-tag {{ {'live': 'live', 'closed': 'ok'}.get(x.status, '') }}">{{ {'draft': 'تحضير', 'live': 'الجلسة جارية', 'closed': 'انتهت'}[x.status] }}</span>{% endif %}</td>
       <td>{% if docs.get(x.document_id) %}<a class="rg-code" href="{{ url_for('download', doc_id=x.document_id) }}">{{ docs[x.document_id].full_code }}</a>{% else %}—{% endif %}</td>
       <td><div class="rg-actions"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('council_edit', meeting_id=x.id) }}">فتح</a>
-        <a class="btn btn-sm btn-navy" href="{{ url_for('council_present', meeting_id=x.id) }}"><i class="bi bi-easel2"></i> العرض</a>
+        {% if shown %}<a class="btn btn-sm btn-navy" href="{{ url_for('council_present', meeting_id=x.id) }}"><i class="bi bi-easel2"></i> العرض</a>{% endif %}{% if old %}<a class="btn btn-sm btn-light border" href="{{ url_for('council_original', meeting_id=x.id) }}" target="_blank" rel="noopener">الأصل</a>{% endif %}
         <form method="post" action="{{ url_for('council_delete', meeting_id=x.id) }}" onsubmit="return confirm('نقل الاجتماع إلى سلة المحذوفات؟')"><button class="btn btn-sm btn-outline-danger" aria-label="حذف"><i class="bi bi-trash"></i></button></form></div></td></tr>{% endfor %}
-  </tbody></table></div>
+  </tbody></table></div><p class="hint" id="cNone" hidden>لا توجد اجتماعات مطابقة.</p>
   {% else %}<div class="rg-empty"><i class="bi bi-easel2"></i>لا توجد اجتماعات بعد. أنشئ الأول، ثم أضف موضوعاته أو استوردها من ملف Word.</div>{% endif %}
   </div>
 </div>
@@ -34,4 +39,21 @@
   </div><div class="d-flex gap-2 mt-3"><button class="btn btn-navy">إنشاء</button><button type="button" class="btn btn-light border" onclick="this.closest('dialog').close()">إلغاء</button></div></form></dialog>
 {% endblock %}
 
-{% block scripts %}<script>window.LOAD_FORMS = true;</script>{% endblock %}
+{% block scripts %}<script>window.LOAD_FORMS = true;
+  if (document.getElementById('cFind')) {
+    const boxes = ['cFind', 'cYear', 'cState'].map((id) => document.getElementById(id));
+    const plain = (s) => s.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).toLowerCase();
+    const filter = () => {
+      const [words, year, state] = boxes.map((b) => b.value);
+      let shown = 0;
+      document.querySelectorAll('.rg-table tbody tr').forEach((row) => {
+        const text = plain(row.textContent);
+        const on = (!year || row.dataset.year === year) && (!state || row.dataset.state.split(' ').includes(state)) && plain(words).split(/\s+/).every((w) => text.includes(w));
+        row.hidden = !on;
+        shown += on;
+      });
+      document.getElementById('cNone').hidden = shown > 0;
+    };
+    boxes.forEach((b) => b.addEventListener('input', filter));
+    filter();
+  }</script>{% endblock %}

@@ -52,6 +52,18 @@ def _day(value):
     return value.date() if hasattr(value, "date") else value
 
 
+def build_decisions(rows):
+    """rows: (meeting number, academic year, date, committee, topic, decision, state)."""
+    wb = Workbook()
+    names = ("المجلس", "العام", "التاريخ", "اللجنة", "الموضوع", "القرار", "الحالة")
+    columns = list(zip(names, (9, 13, 13, 28, 60, 60, 14), strict=True))
+    _sheet(wb.active, "القرارات", columns, rows)
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    return out
+
+
 def build(documents, incoming):
     wb = Workbook()
     _sheet(

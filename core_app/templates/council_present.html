@@ -6,7 +6,8 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}">
 {% include "_council_theme.html" %}
 <div class="rg">
-  <div class="rg-head"><div><h2>عرض المجلس رقم {{ m.number }} <span class="rg-tag" style="background:var(--bar);color:var(--bar-text)">{{ council_design(m.office_code).name }}</span></h2><p class="lead-text"><a href="{{ url_for('council_edit', meeting_id=m.id) }}">العودة إلى التحضير والمحضر</a></p></div>
+  <a class="back-link" href="{{ url_for('council_edit', meeting_id=m.id) }}"><i class="bi bi-arrow-right" aria-hidden="true"></i> المجلس رقم {{ m.number }}</a>
+  <div class="rg-head"><div><h2>عرض المجلس رقم {{ m.number }} <span class="rg-tag" style="background:var(--bar);color:var(--bar-text)">{{ council_design(m.office_code).name }}</span></h2><p class="lead-text">{{ m.council_name }}</p></div>
     <div class="rg-actions"><span id="saveNote" class="saved" role="status"></span><span class="hint" id="clock" style="font-variant-numeric:tabular-nums"></span>
       <button type="button" class="btn btn-light border" id="openScreen"><i class="bi bi-display"></i> فتح شاشة العرض</button>
       <button type="button" class="btn btn-success" id="start"><i class="bi bi-play-fill"></i> بدء الجلسة</button>

@@ -8,6 +8,8 @@
     if (text != null) e.textContent = text;
     return e;
   };
+  let blocks = C.data.blocks,
+    qr = C.data.qr;
   let topics = C.data.topics,
     members = C.data.members,
     signers = C.data.signers,
@@ -44,6 +46,7 @@
       const out = await api('topics', body);
       topics = out.topics;
       drawTopics();
+      redraw();
       say('حُفظ');
       return out;
     } catch (e) {
@@ -225,11 +228,25 @@
     $('docPeriod').value = 'month';
     $('docPicker').hidden = true;
     $('tdError').textContent = '';
+    $('tdDelete').hidden = !t;
     drawAttached();
     $('topicDialog').showModal();
     $('tTitle').focus();
   }
-  $('addTopic').onclick = () => editTopic(null);
+  $('addTopic').onclick = $('mnTopic').onclick = () => editTopic(null);
+  $('tdDelete').onclick = async () => {
+    if (!confirm('حذف هذا الموضوع ومرفقاته المرفوعة نهائياً؟')) return;
+    if (await topicAction({ action: 'delete', id: editing.id })) $('topicDialog').close();
+    else $('tdError').textContent = 'تعذر الحذف. حاول مرة أخرى.';
+  };
+  // Topics put off by the previous council
+  if (C.data.postponed) {
+    $('carry').hidden = false;
+    $('carry').firstElementChild.textContent = `أجّل المجلس السابق موضوعات لم تُدرج هنا بعد، وعددها ${C.data.postponed}.`;
+    $('carry').lastElementChild.onclick = async () => {
+      if (await topicAction({ action: 'carry' })) $('carry').hidden = true;
+    };
+  }
   $('tdCancel').onclick = () => $('topicDialog').close();
   $('topicDialog').addEventListener('cancel', (e) => {
     if (saving) e.preventDefault();
@@ -265,6 +282,7 @@
         if (done.warning) say(done.warning, true);
       }
       $('topicDialog').close();
+      redraw();
       say('حُفظ');
     } catch (err) {
       $('tdError').textContent = err.message;
@@ -426,8 +444,18 @@
   form.opening.placeholder = C.autoOpening;
   $('withSkipped').checked = C.data.with_skipped;
   $('showVotes').checked = C.data.show_votes;
+  $('showMembers').checked = C.data.show_members;
+  $('showFiles').checked = C.data.show_files;
   const saveDetails = later(async () => {
-    const body = { signers, with_skipped: $('withSkipped').checked, show_votes: $('showVotes').checked };
+    const body = {
+      signers,
+      blocks,
+      qr,
+      with_skipped: $('withSkipped').checked,
+      show_votes: $('showVotes').checked,
+      show_members: $('showMembers').checked,
+      show_files: $('showFiles').checked,
+    };
     for (const k of ['council_name', 'number', 'academic_year', 'date', 'time', 'opening', 'dean', 'chair'])
       body[k] = form[k].value;
     try {
@@ -435,6 +463,8 @@
       form.opening.placeholder = out.auto_opening;
       topics = out.topics;
       drawTopics();
+      $('presentBtn').hidden = !out.can_present;
+      $('overNote').hidden = out.can_present || C.data.status !== 'draft';
       $('headNo').textContent = body.number;
       say('حُفظ');
     } catch (e) {
@@ -571,6 +601,121 @@
   };
 
   // ── Minutes ──
+  const redraw = () => $('tab-minutes').hidden || drawMinutes();
+
+  // An added paragraph, or the opening one
+  let block = null; // its number, null for a new one, 'opening'
+  function editBlock(which) {
+    block = which;
+    const opening = which === 'opening',
+      b = blocks[which] || { place: 'after', title: '', text: '' };
+    $('bkHead').textContent = opening ? 'فقرة الافتتاح' : which === null ? 'فقرة إضافية' : 'تعديل الفقرة';
+    $('bkMore').hidden = opening;
+    $('bkDelete').hidden = opening || which === null;
+    $('bkTitle').value = b.title;
+    $('bkPlace').value = b.place;
+    $('bkText').value = opening ? form.opening.value || C.autoOpening : b.text;
+    $('bkHint').textContent = opening
+      ? 'امسح النص كله لتُكتب الفقرة من بيانات الاجتماع.'
+      : 'مثل: ما يستجد من أعمال، أو ختام الجلسة. كل سطر فقرة.';
+    $('blockDialog').showModal();
+    $('bkText').focus();
+  }
+  $('mnBlock').onclick = () => (blocks.length < 12 ? editBlock(null) : say('أقصى عدد 12 فقرة إضافية.', true));
+  $('bkDelete').onclick = () => {
+    if (!confirm('حذف هذه الفقرة؟')) return;
+    blocks.splice(block, 1);
+    $('blockDialog').close();
+    saveDetails();
+    drawMinutes();
+  };
+  $('blockForm').onsubmit = (e) => {
+    e.preventDefault();
+    const text = $('bkText').value.trim(),
+      title = $('bkTitle').value.trim();
+    if (block === 'opening') form.opening.value = text === form.opening.placeholder.trim() ? '' : text;
+    else if (title || text) {
+      const b = { place: $('bkPlace').value, title, text };
+      if (block === null) blocks.push(b);
+      else blocks[block] = b;
+    } else if (block !== null) return $('bkDelete').click();
+    $('blockDialog').close();
+    saveDetails();
+    drawMinutes();
+  };
+
+  // A click on a part of the page opens what it was written from
+  function editSpots(root) {
+    const seen = new Set();
+    root.querySelectorAll('[id^="_edit_"]').forEach((mark) => {
+      const [, kind, id] = /^_edit_([a-z]+)_?(\d*)$/.exec(mark.id) || [];
+      const part = mark.closest('td') || mark.closest('p'),
+        page = part?.closest('section.docx');
+      const t = topics.find((x) => x.id === Number(id));
+      if (!page || seen.has(part) || ((kind === 'title' || kind === 'decision') && !t)) return;
+      seen.add(part);
+      const zoom = page.getBoundingClientRect().width / page.offsetWidth || 1,
+        a = page.getBoundingClientRect(),
+        r = part.getBoundingClientRect();
+      const spot = el('button', 'edit-spot');
+      spot.type = 'button';
+      spot.setAttribute(
+        'aria-label',
+        { title: 'تعديل الموضوع', decision: 'تعديل القرار', opening: 'تعديل فقرة الافتتاح' }[kind] || 'تعديل الفقرة',
+      );
+      Object.assign(spot.style, {
+        left: `${(r.left - a.left) / zoom}px`,
+        top: `${(r.top - a.top) / zoom}px`,
+        width: `${r.width / zoom}px`,
+        height: `${r.height / zoom}px`,
+      });
+      spot.onclick = () => {
+        if (kind === 'opening') return editBlock('opening');
+        if (kind === 'block') return editBlock(Number(id));
+        editTopic(t);
+        if (kind === 'decision') $('tDecision').focus();
+      };
+      page.append(spot);
+    });
+  }
+
+  // The QR code of the minutes
+  function drawQr() {
+    $('qrOn').checked = qr.on;
+    $('qrSizeBox').hidden = !qr.on;
+    $('qrSize').value = qr.box?.[3] || qr.size || 59.5;
+    $('qrBack').hidden = !qr.on || !(qr.box || qr.size || qr.place);
+  }
+  const qrChanged = () => {
+    drawQr();
+    saveDetails();
+    drawMinutes();
+  };
+  $('qrOn').onchange = () => {
+    qr.on = $('qrOn').checked;
+    qrChanged();
+  };
+  $('qrSize').onchange = () => {
+    const side = Number($('qrSize').value);
+    if (qr.box) qr.box[3] = side;
+    else qr.size = side;
+    qrChanged();
+  };
+  $('qrBack').onclick = () => {
+    qr = { on: true };
+    qrChanged();
+  };
+  drawQr();
+  $('ownForm')?.addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (f.size > C.maxFile) return say('الملف أكبر من المسموح.', true);
+    if (!confirm(`سيصبح «${f.name}» هو المحضر الصادر بالرقم نفسه. متابعة؟`)) return (e.target.value = '');
+    await saveDetails.now();
+    Loading.leave?.();
+    $('ownForm').submit();
+  });
+
   let drawing = 0;
   async function drawMinutes() {
     const mine = ++drawing;
@@ -586,7 +731,11 @@
       if (mine !== drawing) return;
       $('pages').replaceChildren(...box.childNodes);
       $('pages').style.zoom = Math.min(1, ($('pages').parentElement.clientWidth - 28) / 794);
+      editSpots($('pages'));
       Signatures.drag($('pages'), (places) => {
+        if (places.qr_box) qr = { ...qr, box: places.qr_box };
+        if (places.qr) qr.place = places.qr;
+        drawQr();
         const filled = signers.filter((s) => s.title.trim() || s.name.trim());
         filled.forEach((s, i) => {
           if (places[i]) s.place = places[i];
@@ -602,7 +751,7 @@
     }
     if (mine === drawing) $('pages').classList.remove('is-updating');
   }
-  for (const id of ['withSkipped', 'showVotes'])
+  for (const id of ['withSkipped', 'showVotes', 'showMembers', 'showFiles'])
     $(id).onchange = () => {
       saveDetails();
       drawMinutes();

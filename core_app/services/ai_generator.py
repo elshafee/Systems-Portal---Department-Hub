@@ -189,6 +189,9 @@ MODELS = {
     "Cloudflare": ("AI_CLOUDFLARE_MODEL", "@cf/openai/gpt-oss-120b"),
     "Gemini": ("AI_GEMINI_MODEL", "gemini-4-hydrogen"),
     "DeepSeek": ("AI_DEEPSEEK_MODEL", "deepseek-flash"),
+    # Scanned pages need a model that can see (Gemini's own model does)
+    "Groq pictures": ("AI_GROQ_VISION_MODEL", "qwen/qwen3.8-27b"),
+    "Cloudflare pictures": ("AI_CLOUDFLARE_VISION_MODEL", "@cf/qwen/qwen3.8-27b"),
 }
 
 

@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "regions": [
+    "fra1"
+  ],
+  "builds": [
+    {
+      "src": "app.py",
+      "use": "@vercel/python"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "app.py"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/keep-alive",
+      "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/reminders",
+      "schedule": "0 6 * * *"
+    }
+  ]
+}

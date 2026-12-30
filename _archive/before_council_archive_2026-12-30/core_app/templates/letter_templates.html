@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Letter Templates{% endblock %}
+{% block page_title %}Letter Templates{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}">
+<div class="rg">
+  <div class="rg-head"><div><h2>نماذج الخطابات</h2><p class="lead-text">ابدأ من نص جاهز بدلاً من الكتابة من البداية. لحفظ خطاب كنموذج: قائمة المستندات، ثم «…»، ثم «حفظ كنموذج».</p></div></div>
+  <div class="rg-card"><h3>نماذج جاهزة</h3><div class="rg-grid">
+    {% for key, t in built_in.items() %}<a class="btn btn-light border text-end p-3" href="{{ url_for('use_template', key=key) }}"><i class="bi {{ t.icon }} text-primary"></i> <strong>{{ t.name }}</strong></a>{% endfor %}
+  </div></div>
+  <div class="rg-card"><h3>نماذج {{ CURRENT_OFFICE.name }}</h3>
+    {% if saved %}<table class="rg-table"><tbody>
+    {% for t, f in saved %}<tr><td><strong>{{ t.name }}</strong><div class="hint">{{ f.subject }}{% if f.recipient %} · {{ f.recipient }}{% endif %}</div></td>
+      <td><div class="rg-actions"><a class="btn btn-sm btn-navy" href="{{ url_for('use_template', key=t.id) }}">استخدام</a>
+        <form method="post" action="{{ url_for('change_template', template_id=t.id, action='rename') }}" data-name="{{ t.name }}" onsubmit="const n = prompt('الاسم الجديد:', this.dataset.name); if (!n) return false; this.elements.name.value = n;"><input type="hidden" name="name"><button class="btn btn-sm btn-outline-secondary">تغيير الاسم</button></form>
+        <form method="post" action="{{ url_for('change_template', template_id=t.id, action='delete') }}" onsubmit="return confirm('حذف هذا النموذج؟ الخطابات التي كُتبت منه لا تتأثر.')"><button class="btn btn-sm btn-outline-danger">حذف</button></form>
+      </div></td></tr>{% endfor %}</tbody></table>
+    {% else %}<div class="rg-empty"><i class="bi bi-files"></i>لم تحفظ أي نموذج بعد.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

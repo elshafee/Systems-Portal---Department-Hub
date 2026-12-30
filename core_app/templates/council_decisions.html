@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Council Decisions{% endblock %}
+{% block page_title %}Council Meetings{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}">
+<div class="rg">
+  <a class="back-link" href="{{ url_for('council_list') }}"><i class="bi bi-arrow-right" aria-hidden="true"></i> اجتماعات المجلس</a>
+  <div class="rg-head"><div><h2>سجل القرارات</h2><p class="lead-text">ابحث في موضوعات كل المجالس وقراراتها.</p></div>
+    <a class="btn btn-light border" href="{{ url_for('council_decisions', q=q, year=year, state=state, excel=1) }}"><i class="bi bi-file-earmark-excel"></i> Excel</a></div>
+  <form class="rg-card cl-filter" role="search">
+    <input type="search" class="form-control" name="q" value="{{ q }}" placeholder="كلمات من الموضوع أو القرار" aria-label="بحث">
+    <select class="form-select" name="year" aria-label="العام الأكاديمي"><option value="">كل الأعوام</option>{% for y in years %}<option {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}</select>
+    <select class="form-select" name="state" aria-label="الحالة"><option value="">كل القرارات</option>{% for key in ('accepted', 'rejected', 'deferred') %}<option value="{{ key }}" {{ 'selected' if key == state }}>{{ states[key] }}</option>{% endfor %}</select>
+    <button class="btn btn-navy"><i class="bi bi-search"></i> بحث</button></form>
+  <p class="hint">{{ total }} نتيجة{% if total > rows|length %}، يظهر أحدث {{ rows|length }} منها. ملف Excel يضمها كلها{% endif %}</p>
+  {% for t, m in rows %}<article class="rg-card dc-row"><div class="hint"><a href="{{ url_for('council_edit', meeting_id=m.id) }}"><strong>المجلس رقم {{ m.number }}</strong></a> · {{ m.meeting_date.strftime('%d/%m/%Y') }}{% if t.section %} · {{ t.section }}{% endif %}
+      {% set s = state_of(t) %}{% if s %}<span class="rg-tag {{ {'accepted': 'ok', 'rejected': 'bad'}.get(s, 'wait') }}">{{ states[s] }}</span>{% endif %}</div>
+    <p class="ti">{{ t.title }}</p>{% if t.decision %}<p class="de"><strong>القرار:</strong> {{ t.decision }}</p>{% endif %}</article>
+  {% else %}<div class="rg-card rg-empty"><i class="bi bi-search"></i>لا توجد قرارات مطابقة.</div>{% endfor %}
+</div>
+{% endblock %}

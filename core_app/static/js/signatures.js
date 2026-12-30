@@ -98,15 +98,122 @@ const Signatures = (() => {
     return [...found].map(([name, lines]) => ({ name, lines }));
   }
 
+  // ── The QR code: anywhere on its page, and any size that can still be scanned ──
+  const QR = { least: 45, most: 200 };
+
+  function dragQr(root, saved) {
+    const pages = [...root.querySelectorAll('section.docx')];
+    let img = root.querySelector('img.qr-free');
+    let caption = null;
+    if (!img) {
+      const lines = [...root.querySelectorAll('[id^="_sig_qr_"]')].map((m) => m.closest('p')).filter(Boolean);
+      img = lines.map((l) => l.querySelector('img')).find(Boolean);
+      caption = lines.find((l) => !l.querySelector('img'));
+    }
+    const page = img?.closest('section.docx');
+    if (!page) return;
+    const scale = page.getBoundingClientRect().width / page.offsetWidth || 1;
+    const around = page.getBoundingClientRect();
+    const ink = img.getBoundingClientRect();
+    const full = { w: around.width / scale, h: around.height / scale }; // in unzoomed pixels, like everything below
+    const start = {
+      x: (ink.left - around.left) / scale,
+      y: (ink.top - around.top) / scale,
+      size: ink.width / scale,
+    };
+    const now = { ...start };
+    const handle = make('div', 'sig-handle qr-handle', {
+      tabindex: 0,
+      role: 'button',
+      'aria-label': 'رمز QR: اسحبه أو حرّكه بالأسهم، وغيّر حجمه بعلامتي + و −',
+      title: 'اسحب الرمز إلى أي مكان في الصفحة',
+    });
+    const corner = make('span', 'qr-corner', { title: 'اسحب لتغيير الحجم' });
+    const label = make('span', 'qr-size');
+    handle.append(corner, label);
+    page.append(handle);
+    const inside = (n, low, high) => Math.min(Math.max(n, low), Math.max(low, high));
+
+    function show() {
+      now.size = inside(now.size, QR.least / PT, Math.min(QR.most / PT, full.w));
+      now.x = inside(now.x, 0, full.w - now.size);
+      now.y = inside(now.y, 0, full.h - now.size);
+      handle.style.left = `${now.x}px`;
+      handle.style.top = `${now.y}px`;
+      handle.style.width = handle.style.height = `${now.size}px`;
+      label.textContent = `${((now.size * PT) / 28.35).toFixed(1)} سم`;
+      const moved = now.x !== start.x || now.y !== start.y || now.size !== start.size;
+      if (!moved) return;
+      img.style.transformOrigin = '0 0';
+      img.style.zIndex = 3;
+      img.style.position ||= 'relative';
+      img.style.transform = `translate(${now.x - start.x}px, ${now.y - start.y}px) scale(${now.size / start.size})`;
+      if (caption) caption.style.visibility = 'hidden'; // its line stays with the signatures, the code does not
+    }
+    show();
+    const commit = () => {
+      const at = pages.indexOf(page);
+      const values = [now.x, now.y, now.size].map((v) => Math.round(v * PT * 10) / 10);
+      saved({ qr_box: [at > 0 && at === pages.length - 1 ? 'last' : 'first', ...values] });
+    };
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      handle.focus({ preventScroll: true });
+      handle.setPointerCapture(e.pointerId);
+      const resizing = e.target === corner;
+      const from = { ...now, px: e.clientX, py: e.clientY };
+      handle.classList.add('is-moving');
+      const move = (ev) => {
+        const dx = (ev.clientX - from.px) / scale;
+        const dy = (ev.clientY - from.py) / scale;
+        if (resizing) now.size = Math.min(from.size + Math.max(dx, dy), full.w - from.x, full.h - from.y);
+        else Object.assign(now, { x: from.x + dx, y: from.y + dy });
+        show();
+      };
+      const stop = () => {
+        handle.removeEventListener('pointermove', move);
+        handle.classList.remove('is-moving');
+        if (Math.hypot(now.x - from.x, now.y - from.y) > 1 || Math.abs(now.size - from.size) > 1) commit();
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('lostpointercapture', stop, { once: true });
+    });
+    let waiting;
+    handle.addEventListener('keydown', (e) => {
+      const by = e.shiftKey ? 24 : 4;
+      const step = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[e.key];
+      const grow = { '+': 4, '=': 4, '-': -4, '−': -4 }[e.key];
+      if (!step && !grow) return;
+      e.preventDefault();
+      if (step) Object.assign(now, { x: now.x + step[0], y: now.y + step[1] });
+      else now.size += grow;
+      show();
+      clearTimeout(waiting);
+      waiting = setTimeout(() => {
+        focusAfter = 'qr';
+        commit();
+      }, 600);
+    });
+    if (focusAfter === 'qr') {
+      handle.focus({ preventScroll: true });
+      focusAfter = null;
+    }
+  }
+
   function drag(root, saved) {
-    const blocks = findBlocks(root);
+    dragQr(root, saved);
+    const all = findBlocks(root);
+    const blocks = all.filter((b) => b.name !== 'qr');
     if (!blocks.length) return;
     const page = blocks[0].lines[0].closest('section.docx');
     const scale = page.getBoundingClientRect().width / page.offsetWidth || 1;
     const area = page.querySelector(':scope > article').getBoundingClientRect();
 
     // Everything is measured from the top of the signatures' table, where the text ends
-    const tables = [...new Set(blocks.map((b) => b.lines[0].closest('table')).filter(Boolean))];
+    const measured = all;
+    const tables = [...new Set(measured.map((b) => b.lines[0].closest('table')).filter(Boolean))];
     const starts = new Map();
     let total = 0;
     tables.forEach((t) => {
@@ -115,7 +222,7 @@ const Signatures = (() => {
     });
     const first = tables[0] || blocks[0].lines[0];
 
-    blocks.forEach((b) => {
+    measured.forEach((b) => {
       const table = b.lines[0].closest('table');
       const ink = union(b.lines.map(inkOf)) || b.lines[0].getBoundingClientRect();
       const top = b.lines[0].getBoundingClientRect().top;
@@ -133,7 +240,8 @@ const Signatures = (() => {
 
     const inside = (n, low, high) => Math.min(Math.max(n, low), Math.max(low, high));
     const place = (b) => [b.x, b.y, b.width].map((v) => Math.round((v / scale) * PT * 10) / 10);
-    const commit = () => saved(Object.fromEntries(blocks.map((b) => [b.name, place(b)])));
+    // A QR code still standing among the signatures keeps its place beside them when they move
+    const commit = () => saved(Object.fromEntries(measured.map((b) => [b.name, place(b)])));
 
     blocks.forEach((b) => {
       const around = b.section.getBoundingClientRect();

@@ -52,13 +52,13 @@ from models import (
 )
 from offices import OFFICE_CONFIGS, get_current_office, get_office_by_code, set_current_office
 from services import council_minutes as minutes
-from services import stored_files
+from services import records, stored_files
 from services.council_design import design_of
 from services.document_files import delete_file
-from services.signatures import clean_signers, qr_png
+from services.signatures import clean_box, clean_place, clean_signers, clean_size, qr_png
 from sqlalchemy.exc import IntegrityError
 
-from routes import council_invites
+from routes import council_archive, council_invites
 from routes.registers import cairo_time
 
 MONTHS = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
@@ -84,6 +84,42 @@ def clean(value, limit=20000):
 def academic_year(day):
     start = day.year if day.month >= 9 else day.year - 1
     return f"{start}-{start + 1}"
+
+
+def own_files(m):
+    """The files a meeting keeps besides its attachments: the scanned original and an edited Word version."""
+    o = load(m.options)
+    kept = [o.get("own_file"), o["archive"].get("file") if isinstance(o.get("archive"), dict) else None]
+    return [name for name in kept if isinstance(name, str) and name]
+
+
+def is_archive(m):
+    return isinstance(load(m.options).get("archive"), dict)
+
+
+def is_over(m, now=None):
+    """The meeting's day has passed or, on the day itself, the end of its planned time."""
+    now = now or cairo_time(datetime.utcnow()).replace(tzinfo=None)
+    if m.meeting_date != now.date():
+        return m.meeting_date < now.date()
+    invite = load(m.options).get("invite")
+    invite = invite if isinstance(invite, dict) else {}
+    clock = council_invites.mail.clean_clock(invite.get("clock")) or council_invites.mail.guess_clock(m.meeting_time)
+    if not clock:
+        return False
+    length = invite.get("minutes") if isinstance(invite.get("minutes"), int) else 120
+    start = datetime.combine(m.meeting_date, datetime.strptime(clock, "%H:%M").time())
+    return now > start + timedelta(minutes=length)
+
+
+def can_present(m):
+    """A running session can always be opened; a prepared one until its time has passed; a finished one never."""
+    return m.status == "live" or (m.status == "draft" and not is_over(m))
+
+
+def can_resume(m):
+    """Ended by mistake: only on the day of the meeting."""
+    return m.status == "closed" and not is_archive(m) and m.meeting_date == cairo_time(datetime.utcnow()).date()
 
 
 def register(app):
@@ -113,6 +149,21 @@ def register(app):
             "signers": clean_signers(o.get("signers")),
             "with_skipped": o.get("with_skipped", True) is not False,
             "show_votes": bool(o.get("show_votes")),
+            "show_members": o.get("show_members", True) is not False,
+            "show_files": o.get("show_files", True) is not False,
+            "blocks": minutes.clean_blocks(o.get("blocks")),
+            "qr": clean_qr(o.get("qr")),
+        }
+
+    def clean_qr(raw):
+        raw = raw if isinstance(raw, dict) else {}
+        token = raw.get("token") if re.fullmatch(r"[\w-]{10,40}", str(raw.get("token") or "")) else ""
+        return {
+            "on": bool(raw.get("on") and token),
+            "token": token,
+            "box": clean_box(raw.get("box")),
+            "size": clean_size(raw.get("size")),
+            "place": clean_place(raw.get("place")),
         }
 
     def tally(t):
@@ -150,9 +201,13 @@ def register(app):
         }
 
     def minutes_data(m):
+        from services.letter_builder import verify_address
+
         o = options_of(m)
+        qr = {**o["qr"], "address": verify_address(o["qr"]["token"]) if o["qr"]["on"] else None}
         return {
             **o,
+            "qr": qr,
             "design": design_of(m.office_code),
             "number": m.number,
             "year": m.academic_year,
@@ -162,14 +217,17 @@ def register(app):
             "opening": m.opening or "",
             "dean": m.dean or "",
             "chair": m.chair or "",
-            "members": [{"name": p.name, "role": p.role, "attendance": p.attendance} for p in m.members],
+            "members": [{"name": p.name, "role": p.role, "attendance": p.attendance} for p in m.members]
+            if o["show_members"]
+            else [],
             "topics": [
                 {
+                    "id": t.id,
                     "section": t.section,
                     "title": t.title,
                     "decision": t.decision,
                     "skipped": t.skipped,
-                    "files": [f.label for f in t.files],
+                    "files": [f.label for f in t.files] if o["show_files"] else [],
                     "votes": tally(t) if t.votes else None,
                 }
                 for t in m.topics
@@ -253,7 +311,11 @@ def register(app):
 
     def copied_options(source):
         """The signatures, and of the invitation what stays the same from one meeting to the next."""
-        o = load(source.options)
+        o = {
+            key: v
+            for key, v in load(source.options).items()
+            if key in ("signers", "with_skipped", "show_votes", "show_members", "show_files", "invite")
+        }
         if isinstance(o.get("invite"), dict):
             o["invite"] = {key: v for key, v in o["invite"].items() if key not in ("text", "clock", "base")}
         return json.dumps(o, ensure_ascii=False)
@@ -283,6 +345,9 @@ def register(app):
             year=year,
             today=date.today().isoformat(),
             days=minutes.DAYS,
+            can_present=can_present,
+            is_over=is_over,
+            is_archive=is_archive,
             name=meetings[0].council_name if meetings else NAMES.get(office["code"], f"مجلس {office['name']}"),
         )
 
@@ -354,6 +419,9 @@ def register(app):
             doc=doc,
             move_to=move_to,
             data=meeting_json(m),
+            archive=load(m.options)["archive"] if is_archive(m) else None,
+            own_file=bool(load(m.options).get("own_file")),
+            can_resume=can_resume(m),
             max_file=max_file,
             auto_opening=minutes.opening_text({**minutes_data(m), "opening": ""}),
         )
@@ -371,6 +439,8 @@ def register(app):
             "dean": m.dean or "",
             "chair": m.chair or "",
             "status": m.status,
+            "can_present": can_present(m),
+            "postponed": len(postponed(m)),
             **options_of(m),
             "members": [
                 {"id": p.id, "name": p.name, "role": p.role or "", "can_vote": p.can_vote, "attendance": p.attendance}
@@ -378,6 +448,29 @@ def register(app):
             ],
             "topics": [topic_json(t, number.get(t.id)) for t in m.topics],
         }
+
+    def postponed(m):
+        """Topics the council put off last time and which are not on this agenda yet."""
+        if m.status != "draft":
+            return []
+        last = (
+            CouncilMeeting.query.filter(
+                CouncilMeeting.office_code.in_(office_codes(m)),
+                CouncilMeeting.deleted_at.is_(None),
+                CouncilMeeting.id != m.id,
+                CouncilMeeting.council_name == m.council_name,
+                CouncilMeeting.meeting_date <= m.meeting_date,
+                CouncilMeeting.status == "closed",
+            )
+            .order_by(CouncilMeeting.meeting_date.desc(), CouncilMeeting.id.desc())
+            .first()
+        )
+        here = {t.title.strip() for t in m.topics}
+        return [
+            t
+            for t in (last.topics if last else [])
+            if (t.skipped or t.outcome == "deferred") and t.title.strip() not in here
+        ]
 
     @app.route("/council/of/<int:doc_id>")
     @login_required
@@ -457,15 +550,26 @@ def register(app):
                 "signers": clean_signers(d.get("signers")),
                 "with_skipped": bool(d.get("with_skipped")),
                 "show_votes": bool(d.get("show_votes")),
+                # A page opened before these existed does not send them: what is saved stays
+                **{key: d[key] is not False for key in ("show_members", "show_files") if key in d},
+                **({"blocks": minutes.clean_blocks(d["blocks"])} if "blocks" in d else {}),
+                **({"qr": qr_from(m, d["qr"])} if "qr" in d else {}),
             },
             ensure_ascii=False,
         )
         db.session.commit()
         return jsonify(
             ok=True,
+            can_present=can_present(m),
             auto_opening=minutes.opening_text({**minutes_data(m), "opening": ""}),
             topics=meeting_json(m)["topics"],
         )
+
+    def qr_from(m, raw):
+        """The page chooses the place and size; the address is made here and stays the same."""
+        raw = raw if isinstance(raw, dict) else {}
+        token = options_of(m)["qr"]["token"] or secrets.token_urlsafe(12)
+        return clean_qr({**raw, "token": token})
 
     @app.route("/api/council/<int:meeting_id>/members", methods=["POST"])
     @login_required
@@ -541,6 +645,13 @@ def register(app):
                 return bad("تغيرت قائمة الموضوعات من جهاز آخر. حدّث الصفحة.", 409)
             for i, r in enumerate(rows):
                 known[r["id"]].position, known[r["id"]].section = i, clean(r.get("section"), 300)
+        elif action == "carry":
+            at = len(m.topics)
+            for i, old in enumerate(postponed(m)):
+                t = CouncilTopic(position=at + i, section=old.section, title=old.title, decision="")
+                # Uploaded files belong to the old topic alone; the system's own documents can be shared
+                t.files = [CouncilFile(doc_id=f.doc_id, label=f.label) for f in old.files if f.doc_id]
+                m.topics.append(t)
         elif action == "lines":
             found = minutes.read_lines(clean(d.get("text"), 200000))
             if not found:
@@ -707,7 +818,9 @@ def register(app):
             )
         else:
             name, folder, code = f.file_name, UPLOAD_FOLDER, m.office_code
-        label = f.label[:80]
+        return send_stored(name, folder, code, f.label[:80])
+
+    def send_stored(name, folder, code, label):
         db.session.close()  # give the connection back: fetching from OneDrive can take seconds
         path = stored_files.local_path(name, folder, code)
         if not path:
@@ -731,6 +844,19 @@ def register(app):
 
     # ── Minutes ──────────────────────────────────────────────────────────────
     def write_minutes(m, path, code, mark=False):
+        own = load(m.options).get("own_file")
+        if own:  # edited in Word by hand: this file is the minutes
+            kept = stored_files.local_path(own, UPLOAD_FOLDER, m.office_code)
+            if not kept:
+                raise FileNotFoundError(own)
+            with open(kept, "rb") as f:
+                data = f.read()
+            if hasattr(path, "write"):
+                path.write(data)
+            else:
+                with open(path, "wb") as f:
+                    f.write(data)
+            return
         office = get_office_by_code(m.office_code)
         minutes.build(os.path.join(BASE_DIR, office["template"]), path, code, {**minutes_data(m), "mark": mark})
 
@@ -784,6 +910,12 @@ def register(app):
                 )
                 return back
             code = next_code(m, serial)[1]  # the day may have changed
+            if load(m.options).get("own_file") and code != doc.full_code:
+                flash(
+                    f"ملف Word المعدّل يحمل الرقم {doc.full_code}. أعد التاريخ كما كان، أو ارجع إلى نسخة النظام أولاً.",
+                    "warning",
+                )
+                return back
         else:
             typed = (request.form.get("serial") or "").strip()
             if typed and (not typed.isdecimal() or not 1 <= int(typed) <= 999999):
@@ -830,7 +962,10 @@ def register(app):
         from services.onedrive import get_word_online_url
 
         doc.sharepoint_url = get_word_online_url(name, office_code=m.office_code)
+        qr = options_of(m)["qr"]
+        doc.render_options = json.dumps({"qr_token": qr["token"]}) if qr["on"] else None
         db.session.flush()
+        records.remember_qr(doc)
         m.document_id = doc.id
         activity.note("council", m, "issued", code)
         db.session.commit()
@@ -844,6 +979,38 @@ def register(app):
             "success",
         )
         return back
+
+    @app.route("/council/<int:meeting_id>/own-minutes", methods=["POST"])
+    @login_required
+    def council_own_minutes(meeting_id):
+        """Minutes finished by hand in Word replace the ones written by the system, under the same number."""
+        m = staff_meeting(meeting_id)
+        back = redirect(url_for("council_edit", meeting_id=m.id) + "#minutes")
+        doc = db.session.get(Document, m.document_id) if m.document_id else None
+        if not doc:
+            flash("أصدر المحضر برقم أولاً، ثم نزّل ملف Word وعدّله وارفعه.", "warning")
+            return back
+        o, old = load(m.options), load(m.options).get("own_file")
+        if request.form.get("remove") == "1":
+            o.pop("own_file", None)
+        else:
+            upload = request.files.get("file")
+            if not upload or stored_files.extension(upload.filename) != "docx":
+                flash("اختر ملف Word بصيغة .docx.", "warning")
+                return back
+            try:
+                o["own_file"], _label, _warning = stored_files.save_upload(
+                    upload, UPLOAD_FOLDER, f"Council_{m.id}_edited", m.office_code, f"{m.meeting_date:%m-%Y}"
+                )
+            except ValueError as e:
+                flash(str(e), "danger")
+                return back
+        m.options = json.dumps(o, ensure_ascii=False)
+        activity.note("council", m, "edited", "نسخة النظام من المحضر" if "own_file" not in o else "ملف Word معدّل")
+        db.session.commit()
+        if old and old != o.get("own_file"):
+            delete_file(old, UPLOAD_FOLDER, m.office_code)
+        return council_issue(meeting_id)
 
     # ── Presenting ───────────────────────────────────────────────────────────
     signed = URLSafeSerializer(app.secret_key, salt="council-seat")
@@ -958,8 +1125,28 @@ def register(app):
     @login_required
     def council_present(meeting_id):
         m = staff_meeting(meeting_id)
+        if not can_present(m):
+            flash(
+                "انتهت جلسة هذا المجلس."
+                if m.status == "closed"
+                else "مضى موعد هذا الاجتماع. لعرضه، غيّر تاريخه أو ساعته أولاً.",
+                "warning",
+            )
+            return redirect(url_for("council_edit", meeting_id=m.id))
         set_current_office(m.office_code)
         return render_template("council_present.html", m=m, data=console_json(m), address=room_address(m))
+
+    @app.route("/council/<int:meeting_id>/resume", methods=["POST"])
+    @login_required
+    def council_resume(meeting_id):
+        m = staff_meeting(meeting_id)
+        if not can_resume(m):
+            flash("لا يمكن استئناف جلسة بعد يوم انعقادها.", "warning")
+            return redirect(url_for("council_edit", meeting_id=m.id))
+        m.status = "live"
+        activity.note("council", m, "started")
+        db.session.commit()
+        return redirect(url_for("council_present", meeting_id=m.id))
 
     @app.route("/council/<int:meeting_id>/screen")
     @login_required
@@ -985,6 +1172,8 @@ def register(app):
         if action == "start":
             if not m.topics:
                 return bad("أضف الموضوعات أولاً.")
+            if not can_present(m) and not can_resume(m):
+                return bad("مضى موعد هذا الاجتماع أو انتهت جلسته.", 409)
             m.status = "live"
             state = {"topic": None, "file": None}
             for p in m.members:  # came in through the personal link before the start
@@ -1194,6 +1383,19 @@ def register(app):
             abort(404)
         return send_attachment(m, f)
 
+    council_archive.register(
+        app,
+        SimpleNamespace(
+            staff_meeting=staff_meeting,
+            bad=bad,
+            load=load,
+            clean=clean,
+            max_file=max_file,
+            send_stored=send_stored,
+            academic_year=academic_year,
+            usual_name=lambda office: defaults(office)[0],
+        ),
+    )
     council_invites.register(
         app,
         SimpleNamespace(

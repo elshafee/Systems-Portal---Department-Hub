@@ -1,0 +1,24 @@
+{% extends "_auth.html" %}
+{% from "_auth_parts.html" import code_field, steps, trust %}
+{% block title %}تفعيل المصادقة{% endblock %}
+{% block steps %}{{ steps(2, 'تفعيل المصادقة') }}{% endblock %}
+{% block task %}
+<h2>تفعيل المصادقة</h2>
+<p class="lead">تحتاج إلى هذه الخطوة مرة واحدة فقط لحماية حسابك.</p>
+<ol class="guide">
+  <li>ثبّت <bdi>Google Authenticator</bdi> أو <bdi>Microsoft Authenticator</bdi> على هاتفك.</li>
+  <li>أضف حساباً جديداً وامسح هذا الرمز.</li>
+  <li>اكتب الأرقام الستة التي تظهر في التطبيق.</li>
+</ol>
+<div class="qr">
+  <img src="data:image/png;base64,{{ qr_b64 }}" alt="رمز QR لإضافة الحساب إلى تطبيق المصادقة">
+  <div>لا يمكنك المسح؟ أدخل هذا المفتاح في التطبيق:
+    <code class="key">{{ secret }}</code>
+    <button type="button" class="copy">نسخ المفتاح</button></div>
+</div>
+<form method="POST" action="{{ url_for('setup') }}">
+  {{ code_field() }}
+  {{ trust(days) }}
+  <button type="submit" class="main-button">تفعيل ودخول</button>
+</form>
+{% endblock %}

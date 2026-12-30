@@ -1,0 +1,106 @@
+/* Signature form rows, and the frames that move a signature on the page preview */
+.sg-card {
+  background: #fff;
+  border: 1px solid #dbe3ec;
+  border-radius: 10px;
+  padding: 10px;
+  margin-top: 8px;
+}
+.sg-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  font-size: 13px;
+  color: #0f2744;
+  margin-bottom: 6px;
+}
+.sg-title-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.sg-more {
+  padding: 2px 0 6px;
+  text-decoration: none;
+  font-weight: 600;
+}
+section.docx {
+  position: relative;
+}
+.sig-handle {
+  position: absolute;
+  z-index: 5;
+  border: 1.5px dashed transparent;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: none;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+.sig-handle::after {
+  content: '✥ اسحب';
+  position: absolute;
+  top: -11px;
+  inset-inline-end: 8px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: #1a5fa8;
+  color: #fff;
+  font:
+    600 11px/18px Cairo,
+    sans-serif;
+  direction: rtl;
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+.exact-preview-host:hover .sig-handle,
+.sig-area:hover .sig-handle {
+  border-color: #9dbfe3;
+}
+.sig-handle:hover,
+.sig-handle:focus-visible,
+.sig-handle.is-moving {
+  border-color: #1a5fa8 !important;
+  background: rgb(46 141 228 / 8%);
+  outline: none;
+}
+.sig-handle:hover::after,
+.sig-handle:focus-visible::after,
+.sig-handle.is-moving::after {
+  opacity: 1;
+}
+.sig-handle.is-moving {
+  cursor: grabbing;
+}
+.sig-guide {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+}
+.sig-guide-x {
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid #e0a800;
+}
+.sig-guide-y {
+  left: 0;
+  right: 0;
+  border-top: 1px solid #e0a800;
+}
+@media (hover: none) {
+  .sig-handle {
+    border-color: #9dbfe3;
+  }
+  .sig-handle::after {
+    opacity: 1;
+  }
+}
+@media print {
+  .sig-handle,
+  .sig-guide {
+    display: none !important;
+  }
+}

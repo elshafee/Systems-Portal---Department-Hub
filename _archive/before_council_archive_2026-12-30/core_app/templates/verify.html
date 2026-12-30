@@ -1,0 +1,15 @@
+{% extends "_auth.html" %}
+{% from "_auth_parts.html" import code_field, steps, trust %}
+{% block title %}رمز التحقق{% endblock %}
+{% block steps %}{{ steps(2) }}{% endblock %}
+{% block task %}
+<h2>رمز التحقق</h2>
+<p class="lead">{{ 'انتهت مدة الدخول على هذا الجهاز. اكتب رمزاً جديداً لتكمل من حيث توقفت.' if again else 'افتح تطبيق المصادقة على هاتفك واكتب الرمز الظاهر.' }}</p>
+<bdi class="who" dir="ltr">{{ email }}</bdi>
+<form method="POST" action="{{ url_for('verify') }}">
+  {{ code_field() }}
+  {{ trust(days) }}
+  <button type="submit" class="main-button">دخول</button>
+</form>
+<a class="quiet" href="{{ url_for('login', other=1) }}">الدخول ببريد آخر</a>
+{% endblock %}

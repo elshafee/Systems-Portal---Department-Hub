@@ -21,6 +21,12 @@
     <i class="bi bi-qr-code text-primary"></i> رمز QR للتحقق من صحة الخطاب
   </label>
   <div class="form-text small">من يمسح الرمز يرى الرقم والتاريخ والجهة وحالة الخطاب فقط، ولا يرى الموضوع.</div>
+  <div id="qrTools" class="d-flex flex-wrap align-items-center gap-3 mt-2" hidden>
+    <span class="form-text small m-0"><i class="bi bi-arrows-move"></i> اسحب الرمز في المعاينة إلى أي مكان في الصفحة، حتى بجوار الشعارات، واسحب زاويته لتغيير حجمه.</span>
+    <label class="d-flex align-items-center gap-2 small mb-0" for="qrSize">الحجم <input type="range" id="qrSize" min="45" max="200" step="0.5" style="width:130px;direction:ltr"> <span id="qrSizeText" style="min-width:48px"></span></label>
+    <label class="d-flex align-items-center gap-2 small mb-0" id="qrPageBox" for="qrPage">الصفحة <select id="qrPage" class="form-select form-select-sm" style="width:auto"><option value="first">الأولى</option><option value="last">الأخيرة</option></select></label>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="qrBack"><i class="bi bi-arrow-counterclockwise"></i> مكان الرمز وحجمه الأصليان</button>
+  </div>
   <input type="hidden" name="qr_token" value="{{ qr_token }}">
 </div>
 <script src="{{ url_for('static', filename='js/signatures.js') }}"></script>

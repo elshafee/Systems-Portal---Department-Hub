@@ -12,6 +12,7 @@ import ssl
 from datetime import date, timedelta
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
+from urllib.parse import urlsplit
 
 from models import Document, IncomingLetter
 
@@ -104,15 +105,22 @@ def sender_address():
     return os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER")
 
 
+def own_name():
+    """The public name this system gives the mail server. Without it the server records the internal name of
+    the Vercel machine, which spam filters may count against the message."""
+    address = os.environ.get("PUBLIC_BASE_URL") or os.environ.get("VERCEL_PROJECT_PRODUCTION_URL") or ""
+    return urlsplit(address if "//" in address else f"//{address}").hostname or None
+
+
 def connect():
     """A signed-in connection to the mail server; use it with `with`."""
     host, port = os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT") or 587)
     user, password = os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASSWORD")
     context = ssl.create_default_context()
     server = (
-        smtplib.SMTP_SSL(host, port, timeout=20, context=context)
+        smtplib.SMTP_SSL(host, port, local_hostname=own_name(), timeout=20, context=context)
         if port == 465
-        else smtplib.SMTP(host, port, timeout=20)
+        else smtplib.SMTP(host, port, local_hostname=own_name(), timeout=20)
     )
     try:
         if port != 465:

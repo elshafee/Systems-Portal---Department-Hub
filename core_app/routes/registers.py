@@ -300,7 +300,12 @@ def register(app):
             db.session.commit()
             delete_document_files(doc)
         else:
-            files = [item.file_name] if kind == "incoming" else [f.file_name for t in item.topics for f in t.files]
+            if kind == "incoming":
+                files = [item.file_name]
+            else:
+                from routes.council import own_files
+
+                files = [f.file_name for t in item.topics for f in t.files] + own_files(item)
             activity.note(kind, item, "purged")
             office_code = item.office_code
             db.session.delete(item)

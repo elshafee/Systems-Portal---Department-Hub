@@ -39,13 +39,16 @@ colours and serial numbers.
 - Writes Arabic letters on each department's Word template and gives each one the next serial number.
 - Shows the real page while you type, with tables, pictures and page breaks.
 - Signatures: several people, several positions for one person, and free dragging to any place under the text.
-- QR code that lets anyone check a letter's number, date and status, without showing its subject.
+- QR code that lets anyone check a letter's number, date and status, without showing its subject. It can stand
+  anywhere on the page, beside the logos too, in any size that still scans.
 - Ready templates, AI-assisted writing, cover letters, PDF report reformatting and numbering of scanned papers.
 
 **Council meetings**
 - Agenda, members, attachments and e-mail invitations with a personal reply link.
 - Live session: a big screen, a page on each member's phone, attendance and voting.
-- Minutes in Word, numbered in the same register as the letters.
+- Minutes in Word, numbered in the same register as the letters, and edited by clicking on the page itself.
+- Older councils: upload a scan, photos or a Word file, review what was read, and keep it with the original.
+- A register of all decisions, with search and Excel export. Postponed topics move to the next council in one click.
 
 **Follow-up and records**
 - Sent letters, late replies, received letters, reminders, search, Excel export, history and a recycle bin.

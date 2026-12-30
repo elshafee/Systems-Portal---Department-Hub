@@ -75,6 +75,41 @@ section.docx {
 .sig-handle.is-moving {
   cursor: grabbing;
 }
+.qr-corner {
+  position: absolute;
+  right: -9px;
+  bottom: -9px;
+  width: 20px;
+  height: 20px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #1a5fa8;
+  box-shadow: 0 1px 5px rgb(15 39 68 / 45%);
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.qr-size {
+  position: absolute;
+  bottom: -24px;
+  left: 0;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: #0f2744;
+  color: #fff;
+  font:
+    600 11px/18px Cairo,
+    sans-serif;
+  direction: rtl;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.qr-handle:hover > *,
+.qr-handle:focus-visible > *,
+.qr-handle.is-moving > * {
+  opacity: 1;
+}
 .sig-guide {
   position: absolute;
   z-index: 4;
@@ -94,7 +129,8 @@ section.docx {
   .sig-handle {
     border-color: #9dbfe3;
   }
-  .sig-handle::after {
+  .sig-handle::after,
+  .qr-corner {
     opacity: 1;
   }
 }
@@ -102,5 +138,44 @@ section.docx {
   .sig-handle,
   .sig-guide {
     display: none !important;
+  }
+}
+
+/* Parts of the council minutes that open for editing when clicked in the preview */
+.edit-spot {
+  position: absolute;
+  z-index: 4;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.edit-spot:hover,
+.edit-spot:focus-visible {
+  background: rgb(46 141 228 / 10%);
+  outline: 2px solid #1a5fa8;
+}
+.edit-spot::after {
+  content: '✎ تعديل';
+  position: absolute;
+  top: -10px;
+  left: 8px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: #1a5fa8;
+  color: #fff;
+  font:
+    600 11px/19px Cairo,
+    sans-serif;
+  opacity: 0;
+}
+.edit-spot:hover::after,
+.edit-spot:focus-visible::after {
+  opacity: 1;
+}
+@media print {
+  .edit-spot {
+    display: none;
   }
 }

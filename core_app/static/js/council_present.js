@@ -297,8 +297,8 @@
   };
   $('start').onclick = () => act('start');
   $('finish').onclick = async () => {
-    if (confirm('إنهاء الجلسة؟ سيتوقف العرض والتصويت عند الأعضاء، ويمكنك استئنافها لاحقاً.') && (await keepDecision()))
-      act('finish');
+    if (confirm('إنهاء الجلسة؟ سيتوقف العرض والتصويت عند الأعضاء، ويمكنك استئنافها اليوم فقط.') && (await keepDecision()))
+      (await act('finish')) && (location.href = `/council/${C.id}#minutes`);
   };
   $('openScreen').onclick = () => window.open(C.screen, 'council-screen-' + C.id);
   $('copyLink').onclick = async () => {

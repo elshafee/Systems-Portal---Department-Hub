@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}My Devices{% endblock %}
+{% block page_title %}My Devices{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}">
+<div class="rg">
+  <div class="rg-head"><div><h2>أجهزتي</h2><p class="lead-text">الجهاز الموثوق يفتح النظام مباشرة، ويُطلب منه الرمز كل {{ days }} يوماً، أو إذا لم يُستخدم {{ idle }} أيام. أنهِ الدخول من أي جهاز لا تعرفه.</p></div>
+    {% if rows|length > 1 %}<form method="post" action="{{ url_for('devices_end') }}"><input type="hidden" name="key" value="others"><button class="btn btn-outline-danger">إنهاء الدخول من الأجهزة الأخرى</button></form>{% endif %}</div>
+  <div class="rg-card"><div class="rg-scroll"><table class="rg-table"><thead><tr><th>الجهاز</th><th>النوع</th><th>آخر استخدام</th><th>يُطلب الرمز في</th><th></th></tr></thead><tbody>
+    {% for r in rows %}<tr><td><b dir="ltr">{{ r.device }}</b></td><td><span class="rg-tag {{ 'ok' if r.trusted }}">{{ 'موثوق' if r.trusted else 'مؤقت' }}</span></td><td>{{ local(r.last_used).strftime('%d/%m/%Y') }}</td><td>{{ local(r.expires_at).strftime('%d/%m/%Y') }}</td>
+      <td><div class="rg-actions">{% if r.key == here %}<span class="rg-tag wait">هذا الجهاز</span>{% else %}<form method="post" action="{{ url_for('devices_end') }}"><input type="hidden" name="key" value="{{ r.key }}"><button class="btn btn-sm btn-outline-danger">إنهاء الدخول</button></form>{% endif %}</div></td></tr>{% endfor %}
+  </tbody></table></div></div>
+</div>
+{% endblock %}

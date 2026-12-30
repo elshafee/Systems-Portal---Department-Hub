@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Add an Older Council{% endblock %}
+{% block page_title %}Council Meetings{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/registers.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/council.css') }}">
+<div class="rg">
+  <a class="back-link" href="{{ url_for('council_list') }}"><i class="bi bi-arrow-right" aria-hidden="true"></i> اجتماعات المجلس</a>
+  <div class="rg-head"><div><h2>إضافة مجلس سابق</h2><p class="lead-text">ارفع المحضر القديم، ثم راجع بياناته واحفظه مع أصله في سجل {{ CURRENT_OFFICE.name }}.</p></div></div>
+
+  <div class="rg-card" id="pick">
+    <label class="ar-drop" id="drop"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i><strong>اختر ملف المحضر أو اسحبه إلى هنا</strong><span class="hint">PDF ممسوح، أو صور الصفحات بالترتيب (JPG أو PNG)، أو Word</span><input type="file" id="file" accept=".pdf,.docx,.jpg,.jpeg,.png" multiple></label>
+  </div>
+  <p class="saved err" id="problem" role="alert"></p>
+
+  <div id="work" hidden>
+    <div class="rg-card" id="reader" hidden><h3>قراءة الصفحات</h3>
+      <p class="hint">تُرسل صور الصفحات إلى مزود الذكاء الاصطناعي المحفوظ مفتاحه في إعداداتك (Groq أو Cloudflare) لاستخراج النص. لا ترسل محضراً سرياً. يمكنك أيضاً كتابة البيانات بنفسك بدون قراءة.</p>
+      <label class="d-block mb-2"><input type="checkbox" id="allowGemini"> السماح باستخدام Gemini أيضاً (قد تستخدم Google النص في نسخته المجانية لتحسين خدماتها)</label>
+      <div class="d-flex gap-2 flex-wrap align-items-center"><button type="button" class="btn btn-navy" id="read"><i class="bi bi-magic"></i> <span>قراءة الصفحات</span></button><button type="button" class="btn btn-light border" id="stop" hidden>إيقاف</button><span class="saved" id="progress" role="status"></span></div>
+      <progress id="bar" value="0" max="1" hidden></progress></div>
+    <div class="ar-split">
+      <form id="form">
+        <div class="rg-card"><h3>بيانات المجلس</h3><div class="rg-grid">
+          <div style="grid-column:1/-1"><label class="f" for="aName">اسم المجلس</label><input class="form-control" id="aName" name="council_name" value="{{ name }}" maxlength="300"></div>
+          <div><label class="f" for="aNo">رقم المجلس</label><input type="number" min="1" max="9999" class="form-control" id="aNo" name="number" required></div>
+          <div><label class="f" for="aDate">تاريخ الانعقاد</label><input type="date" max="{{ today }}" class="form-control" id="aDate" name="date" required></div>
+          <div><label class="f" for="aYear">العام الأكاديمي</label><input class="form-control" id="aYear" name="academic_year" maxlength="20" placeholder="يُحسب من التاريخ"></div>
+          <div><label class="f" for="aTime">الساعة</label><input class="form-control" id="aTime" name="time" maxlength="100"></div>
+          <div><label class="f" for="aCode">رقم المحضر المطبوع</label><input class="form-control" id="aCode" name="code" maxlength="100"></div>
+          <div style="grid-column:1/-1"><label class="f" for="aChair">برئاسة</label><input class="form-control" id="aChair" name="chair" maxlength="300"></div>
+          <div style="grid-column:1/-1"><label class="f" for="aDean">بتشريف</label><input class="form-control" id="aDean" name="dean" maxlength="300"></div>
+          <div style="grid-column:1/-1"><label class="f" for="aMembers">الحضور</label><textarea class="form-control" id="aMembers" rows="6" placeholder="كل سطر عضو: الاسم | الصفة"></textarea></div></div></div>
+        <div class="rg-card"><h3>الموضوعات والقرارات <span class="rg-tag" id="count">0</span></h3><div id="topics"></div>
+          <button type="button" class="btn btn-light border" id="add"><i class="bi bi-plus-lg"></i> إضافة موضوع</button></div>
+        <div class="ar-save"><button class="btn btn-navy" id="save"><i class="bi bi-archive"></i> حفظ في السجل</button><span class="hint">راجع الأسماء والأرقام والقرارات مع الأصل قبل الحفظ.</span></div>
+      </form>
+      <aside class="ar-pages" id="pages" aria-label="صفحات الأصل"></aside>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/pdf-3.11.174.min.js') }}"></script>
+<script>pdfjsLib.GlobalWorkerOptions.workerSrc = {{ url_for('static', filename='vendor/pdf.worker-3.11.174.min.js')|tojson }}; window.ARCHIVE = { maxFile: {{ max_file }} };</script>
+<script src="{{ url_for('static', filename='js/scan_pdf.js') }}"></script>
+<script src="{{ url_for('static', filename='js/council_archive.js') }}"></script>
+{% endblock %}
