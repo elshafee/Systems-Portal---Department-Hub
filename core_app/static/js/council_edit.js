@@ -43,6 +43,7 @@
   }
   async function topicAction(body) {
     try {
+      await ordering;
       const out = await api('topics', body);
       topics = out.topics;
       drawTopics();
@@ -71,13 +72,45 @@
   tabs.forEach((b) => (b.onclick = () => openTab(b.dataset.tab)));
 
   // ── Agenda ──
-  let dragged = null;
-  const move = (from, to) => {
-    if (to >= 0 && to < topics.length && to !== from)
-      topicAction({ action: 'order', order: moveTopic(topics, from, to) });
+  // The page shows the new order at once; the server gets the last one, however fast the clicks are
+  let nextOrder = null,
+    ordering = null;
+  function reorder(order, moved) {
+    if (!order || order.every((o, i) => o.id === topics[i].id && o.section === topics[i].section)) return;
+    topics = order.map((o) => ({ ...topics.find((t) => t.id === o.id), section: o.section }));
+    drawTopics();
+    if (moved) document.querySelector(`.ag-topic[data-id="${moved}"]`)?.classList.add('moved');
+    nextOrder = order;
+    ordering ??= sendOrder().finally(() => (ordering = null));
+  }
+  async function sendOrder() {
+    try {
+      let out;
+      while (nextOrder) {
+        const order = nextOrder;
+        nextOrder = null;
+        out = await api('topics', { action: 'order', order }, true);
+      }
+      topics = out.topics; // with their new numbers
+      drawTopics();
+      say('حُفظ الترتيب');
+    } catch (e) {
+      nextOrder = null;
+      say(e.message + ' لم يُحفظ الترتيب.', true);
+    }
+  }
+  const move = (from, to, section) => {
+    if (to >= 0 && to < topics.length) reorder(moveTopic(topics, from, to, section), topics[from].id);
   };
+  sortable($('agenda'), {
+    item: '.ag-topic',
+    grip: '.grip',
+    drop: (from, to, previous) => move(from, to, previous?.dataset.section),
+  });
   function drawTopics() {
-    const box = $('agenda');
+    const box = $('agenda'),
+      // the arrow just pressed keeps the keyboard on the topic it moved
+      held = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     box.replaceChildren();
     $('sections').replaceChildren(
       ...[...new Set(topics.map((t) => t.section).filter(Boolean))].map((s) => new Option(s)),
@@ -95,7 +128,24 @@
         const bar = el('div', 'ag-sec', ''),
           edit = el('button', '', 'تعديل الاسم');
         edit.type = 'button';
-        bar.append(el('span', '', section || 'بدون عنوان'), edit);
+        bar.dataset.section = section;
+        const side = el('span', 'ag-sec-tools');
+        for (const [icon, label, step] of [
+          ['bi-chevron-up', 'تقديم اللجنة كلها', -1],
+          ['bi-chevron-down', 'تأخير اللجنة كلها', 1],
+        ]) {
+          const order = moveCommittee(topics, i, step);
+          const b = el('button', 'bi ' + icon);
+          b.type = 'button';
+          b.title = label;
+          b.setAttribute('aria-label', label);
+          b.dataset.key = `sec${t.id}${step}`;
+          b.disabled = !order;
+          b.onclick = () => reorder(order);
+          side.append(b);
+        }
+        side.append(edit);
+        bar.append(el('span', '', section || 'بدون عنوان'), side);
         edit.onclick = () => {
           const n = prompt('اسم اللجنة أو الوحدة:', t.section);
           if (n !== null) topicAction({ action: 'section', old: t.section, new: n.trim() });
@@ -105,37 +155,10 @@
       const row = el('div', 'ag-topic' + (t.skipped ? ' skipped' : '')),
         body = el('div'),
         tools = el('div', 'ag-tools');
+      row.dataset.id = t.id;
+      row.dataset.section = section;
       const grip = el('span', 'grip bi bi-grip-vertical');
       grip.title = 'اسحب لتغيير الترتيب';
-      grip.onmousedown = () => {
-        row.draggable = true;
-      };
-      row.onmouseup = () => {
-        row.draggable = false;
-      };
-      row.ondragstart = (e) => {
-        dragged = i;
-        row.classList.add('drag');
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', String(i));
-      };
-      row.ondragend = () => {
-        dragged = null;
-        row.draggable = false;
-        row.classList.remove('drag');
-      };
-      row.ondragover = (e) => {
-        if (dragged !== null) {
-          e.preventDefault();
-          row.classList.add('drop');
-        }
-      };
-      row.ondragleave = () => row.classList.remove('drop');
-      row.ondrop = (e) => {
-        e.preventDefault();
-        row.classList.remove('drop');
-        if (dragged !== null && dragged !== i) move(dragged, dragged < i ? i - 1 : i);
-      };
       body.append(el('div', 'ti', t.title));
       if (t.decision) body.append(el('div', 'de', 'القرار: ' + t.decision));
       if (t.skipped) body.append(el('span', 'rg-tag wait', 'مؤجل'));
@@ -155,11 +178,13 @@
         b.type = 'button';
         b.title = label;
         b.setAttribute('aria-label', label);
+        b.dataset.key = t.id + icon;
         b.onclick = fn;
         tools.append(b);
+        return b;
       };
-      tool('bi-chevron-up', 'تقديم', () => move(i, i - 1));
-      tool('bi-chevron-down', 'تأخير', () => move(i, i + 1));
+      tool('bi-chevron-up', 'تقديم', () => move(i, i - 1)).disabled = i === 0;
+      tool('bi-chevron-down', 'تأخير', () => move(i, i + 1)).disabled = i === topics.length - 1;
       tool(t.skipped ? 'bi-arrow-counterclockwise' : 'bi-skip-forward', t.skipped ? 'إلغاء التأجيل' : 'تأجيل', () =>
         topicAction({ action: 'skip', id: t.id, skipped: !t.skipped }),
       );
@@ -172,6 +197,7 @@
       row.append(grip, el('span', 'no', t.n ? `(${t.n})` : '—'), body, tools);
       box.append(row);
     });
+    if (held) [...box.querySelectorAll('[data-key]')].find((b) => b.dataset.key === held)?.focus();
   }
 
   // ── One topic, with its attachments ──
@@ -229,6 +255,14 @@
     $('docPicker').hidden = true;
     $('tdError').textContent = '';
     $('tdDelete').hidden = !t;
+    $('tPlaceBox').hidden = !t || topics.length < 2;
+    $('tPlace').replaceChildren(
+      ...topics.map((x, i) => {
+        const name = x.title.split('\n')[0].slice(0, 70);
+        return new Option(x.id === t?.id ? `${i + 1} (مكانه الحالي)` : `${i + 1}: مكان «${name}»`, i);
+      }),
+    );
+    $('tPlace').value = topics.findIndex((x) => x.id === t?.id);
     drawAttached();
     $('topicDialog').showModal();
     $('tTitle').focus();
@@ -259,6 +293,9 @@
     const done = Loading.start($('tdSave'));
     $('tdError').textContent = '';
     try {
+      await ordering;
+      const was = editing && topics.findIndex((t) => t.id === editing.id),
+        committee = editing?.section;
       const out = await api('topics', {
         action: editing ? 'edit' : 'add',
         id: editing?.id,
@@ -280,6 +317,12 @@
         staged.shift();
         updateTopic(done.topic);
         if (done.warning) say(done.warning, true);
+      }
+      const place = Number($('tPlace').value);
+      if (was !== null && place !== was) {
+        // a committee typed now is kept; otherwise the topic joins the one it moves into
+        move(was, place, editing.section === committee ? undefined : editing.section);
+        await ordering;
       }
       $('topicDialog').close();
       redraw();
@@ -722,6 +765,7 @@
     $('pagesNote').replaceChildren(Loading.note('جارٍ تجهيز المعاينة…'));
     $('pages').classList.add('is-updating');
     try {
+      await ordering;
       await saveDetails.now();
       await saveMembers.now();
       const r = await fetch(C.minutes + '?mark=1', { cache: 'no-store' });
@@ -779,6 +823,7 @@
     e.preventDefault();
     e.submitter.disabled = true;
     Loading.leave(e.submitter);
+    await ordering;
     await saveDetails.now();
     await saveMembers.now();
     HTMLFormElement.prototype.submit.call(e.target);
@@ -792,6 +837,7 @@
     api,
     askText,
     saved: async () => {
+      await ordering;
       await saveDetails.now();
       while (sending || saveMembers.waiting()) {
         await saveMembers.now();

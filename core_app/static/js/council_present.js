@@ -85,11 +85,11 @@
         ((edited = true), false))
     );
   }
-  async function reorder(from, to) {
-    if (to < 0 || to >= d.topics.length) return;
+  async function reorder(from, to, joined) {
+    if (to < 0 || to >= d.topics.length || (from === to && joined === d.topics[from].section)) return;
     const done = Loading.start();
     try {
-      await api('topics', { action: 'order', order: moveTopic(d.topics, from, to) });
+      await api('topics', { action: 'order', order: moveTopic(d.topics, from, to, joined) });
       d = await api('live');
       draw();
       channel?.postMessage('changed');
@@ -118,9 +118,13 @@
     d.topics.forEach((x, i) => {
       if (x.section !== section) {
         section = x.section;
-        if (section) list.append(el('li', 'sec', section));
+        if (section) list.append(Object.assign(el('li', 'sec', section), { committee: section }));
       }
       const li = el('li', 'pc-item' + (x.id === t?.id ? ' on' : '') + (x.skipped ? ' skipped' : ''));
+      li.committee = x.section;
+      const grip = el('span', 'grip bi bi-grip-vertical');
+      grip.title = 'اسحب لتغيير الترتيب';
+      li.append(grip);
       const b = el('button', 't', `${x.n ? `(${x.n}) ` : ''}${x.title}`);
       b.type = 'button';
       b.title = x.title;
@@ -289,6 +293,11 @@
         }
       }),
   );
+  sortable($('agenda'), {
+    item: '.pc-item',
+    grip: '.grip',
+    drop: (from, to, previous) => reorder(from, to, previous?.committee ?? d.topics[from].section),
+  });
   $('next').onclick = () => go(1);
   $('previous').onclick = () => go(-1);
   $('skip').onclick = async () => {

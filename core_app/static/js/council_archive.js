@@ -44,7 +44,29 @@
       card.remove();
       count();
     };
-    head.append(el('strong'), remove);
+    const step = (icon, label, go) => {
+      const b = el('button', 'btn btn-sm btn-light border bi ' + icon);
+      b.type = 'button';
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      b.onclick = () => {
+        go();
+        count();
+        dirty = true;
+        b.focus();
+        card.scrollIntoView({ block: 'nearest' });
+      };
+      return b;
+    };
+    const grip = el('span', 'grip bi bi-grip-vertical');
+    grip.title = 'اسحب لتغيير الترتيب';
+    const tools = el('span', 'd-flex gap-1');
+    tools.append(
+      step('bi-chevron-up', 'تقديم', () => card.previousElementSibling?.before(card)),
+      step('bi-chevron-down', 'تأخير', () => card.nextElementSibling?.after(card)),
+      remove,
+    );
+    head.append(grip, el('strong', 'me-auto'), tools);
     card.append(head);
     for (const [name, label, rows] of [
       ['section', 'اللجنة أو الوحدة', 1],
@@ -78,6 +100,18 @@
     }
     dirty = true;
   }
+  sortable($('topics'), {
+    item: '.ar-topic',
+    grip: '.grip',
+    drop: (from, to) => {
+      const cards = [...$('topics').children],
+        [card] = cards.splice(from, 1);
+      cards.splice(to, 0, card);
+      $('topics').replaceChildren(...cards);
+      count();
+      dirty = true;
+    },
+  });
   $('add').onclick = () => addTopic().querySelector('textarea').focus();
   $('form').addEventListener('input', () => (dirty = true));
 

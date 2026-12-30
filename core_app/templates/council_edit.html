@@ -22,6 +22,7 @@
       <button type="button" class="btn btn-light border" id="pasteTopics">لصق عدة موضوعات</button>
       <label class="btn btn-light border mb-0"><i class="bi bi-file-earmark-word"></i> استيراد من محضر Word<input type="file" id="importFile" accept=".docx" hidden></label></div>
     <div class="ar-note" id="carry" hidden><span></span> <button type="button" class="btn btn-sm btn-navy">إضافتها إلى هذا الاجتماع</button></div>
+    <p class="hint">لتغيير الترتيب: اسحب الموضوع من العلامة <i class="bi bi-grip-vertical" aria-hidden="true"></i> أو استخدم السهمين. والسهمان بجوار اسم اللجنة ينقلانها بكل موضوعاتها. تتغير الأرقام تلقائياً.</p>
     <div id="agenda"></div>
   </section>
 
@@ -100,6 +101,7 @@
   <label class="f" for="tSection">اللجنة أو الوحدة</label><input class="form-control mb-2" id="tSection" list="sections" maxlength="300" placeholder="الموضوعات العامة">
   <label class="f" for="tTitle">الموضوع</label><textarea class="form-control mb-2" id="tTitle" rows="4" required placeholder="بشأن…"></textarea>
   <label class="f" for="tDecision">القرار</label><textarea class="form-control" id="tDecision" rows="3"></textarea><div class="hint mb-2">يمكن تركه فارغاً وكتابته أثناء الجلسة.</div>
+  <div id="tPlaceBox" class="mb-2"><label class="f" for="tPlace">ترتيبه في المجلس</label><select class="form-select" id="tPlace"></select></div>
   <label class="f" for="docSearchBox">المرفقات (اختياري)</label><div id="attached"></div>
   <div class="d-flex gap-2 mt-2 flex-wrap"><input type="search" class="form-control" id="docSearchBox" placeholder="ابحث في مستندات هذه الجهة لاختيار مرفق" style="flex:1;min-width:220px" autocomplete="off"><label class="btn btn-light border mb-0">رفع ملف<input type="file" id="attachFile" accept=".pdf,.docx,.jpg,.jpeg,.png" multiple hidden></label></div>
   <div id="docPicker" hidden><div class="at-tools">

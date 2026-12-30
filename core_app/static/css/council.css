@@ -721,9 +721,6 @@
   background: #fff;
   align-items: start;
 }
-.ag-topic.drop {
-  box-shadow: inset 0 3px 0 #1a5fa8;
-}
 .ag-topic.drag {
   opacity: 0.4;
 }
@@ -734,10 +731,70 @@
   text-decoration: line-through;
   color: #64748b;
 }
-.ag-topic .grip {
-  cursor: grab;
-  color: #94a3b8;
+.grip {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 32px;
+  border-radius: 6px;
+  color: #64748b;
   font-size: 18px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.grip:hover {
+  background: #eaf1fb;
+  color: #0f2744;
+}
+.grip:active {
+  cursor: grabbing;
+}
+#agenda,
+#topics {
+  position: relative;
+}
+.drop-line {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  left: 0;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: #1a5fa8;
+  list-style: none;
+  pointer-events: none;
+}
+.pc-item.drag,
+.ar-topic.drag {
+  opacity: 0.4;
+}
+.ag-sec-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ag-sec-tools .bi {
+  min-width: 32px;
+  min-height: 32px;
+  text-decoration: none;
+}
+.ag-sec-tools button:disabled,
+.ag-tools button:disabled {
+  opacity: 0.35;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ag-topic.moved {
+    animation: ag-moved 1.1s;
+  }
+}
+@keyframes ag-moved {
+  from {
+    background: #cfe2f8;
+  }
 }
 .ag-topic .no {
   font-weight: 700;
@@ -840,10 +897,7 @@
 }
 @media (max-width: 760px) {
   .ag-topic {
-    grid-template-columns: 50px minmax(0, 1fr);
-  }
-  .ag-topic .grip {
-    display: none;
+    grid-template-columns: 30px 44px minmax(0, 1fr);
   }
   .ag-tools {
     grid-column: 1/-1;

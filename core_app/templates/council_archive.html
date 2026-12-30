@@ -44,5 +44,6 @@
 <script src="{{ url_for('static', filename='vendor/pdf-3.11.174.min.js') }}"></script>
 <script>pdfjsLib.GlobalWorkerOptions.workerSrc = {{ url_for('static', filename='vendor/pdf.worker-3.11.174.min.js')|tojson }}; window.ARCHIVE = { maxFile: {{ max_file }} };</script>
 <script src="{{ url_for('static', filename='js/scan_pdf.js') }}"></script>
+<script src="{{ url_for('static', filename='js/council_agenda.js') }}"></script>
 <script src="{{ url_for('static', filename='js/council_archive.js') }}"></script>
 {% endblock %}
